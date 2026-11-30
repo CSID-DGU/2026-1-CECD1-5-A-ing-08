@@ -179,7 +179,10 @@ public class AnalysisService {
             Step E. 주제, 블로커, 약속 추출
             - topics: 주요 논의 주제 (최대 5개)
             - blockerKeywords: 업무 진행을 막는 구체적인 장애 요소 (최대 5개).
-              반드시 복합 표현으로 작성하세요 (예: "QA 리소스 부족", "코드 리뷰 병목", "API 스펙 불명확").
+              [팀 기존 블로커 키워드]는 표기 참고용입니다. 전사본에 실제로 언급된 장애 요소만 추출하세요.
+              부족한 대상, 원인, 업무 맥락이 명확히 같은 경우에만 기존 키워드의 표기를 그대로 사용하세요.
+              의미가 불분명하거나 서로 다른 문제라면 기존 표기를 억지로 사용하지 말고 구체적인 새 키워드를 작성하세요.
+              반드시 복합 표현으로 작성하세요 (예: "QA 인력 부족", "코드 리뷰 병목", "API 스펙 불명확").
               "지연", "문제", "어려움", "기타", "상황" 같은 단일 추상 단어는 절대 포함하지 마세요.
               유사한 의미의 키워드는 하나로 통합하세요 (예: "시간", "효율", "시간 효율" → "시간 효율").
             - promises: "~하겠습니다", "~해드리겠습니다" 등 명확한 이행 의지가 담긴 발언에서 추출.
@@ -470,7 +473,9 @@ public class AnalysisService {
         List<Promise> prevPromises = loadPrevPromises(meeting, meetingId);
         MeetingContext context = loadMeetingContext(meeting, meetingId);
 
-        String step2Raw = geminiAdapter.chat(STEP2_SYSTEM, transcript);
+        List<String> teamBlockerKeywords = loadRecentTeamBlockerKeywords(meeting);
+        String step2Input = buildStep2Input(transcript, teamBlockerKeywords);
+        String step2Raw = geminiAdapter.chat(STEP2_SYSTEM, step2Input);
         Map<String, Object> step2 = parseJson(step2Raw);
         int dropped = dropUnquotedSpeechActs(step2, toPlainTranscript(transcript));
         dedupeSpeechActsByTarget(step2);
@@ -491,6 +496,34 @@ public class AnalysisService {
     protected Meeting loadMeeting(Long meetingId) {
         return meetingRepository.findById(meetingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEETING_NOT_FOUND));
+    }
+
+    static String buildStep2Input(String transcript, List<String> teamBlockerKeywords) {
+        return teamBlockerKeywords.isEmpty() ? transcript
+                : "[팀 기존 블로커 키워드 — 표기 참고용]\n"
+                    + String.join("\n", teamBlockerKeywords.stream().map(kw -> "- " + kw).toList())
+                    + "\n\n[분석할 전사본]\n" + transcript;
+    }
+
+    List<String> loadRecentTeamBlockerKeywords(Meeting meeting) {
+        List<Long> meetingIds = meetingRepository
+                .findByTeamIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(
+                        meeting.getTeamId(), LocalDateTime.now().minusMonths(6))
+                .stream()
+                .map(Meeting::getId)
+                .filter(id -> !id.equals(meeting.getId()))
+                .toList();
+        if (meetingIds.isEmpty()) return List.of();
+
+        return analysisRepository.findByMeetingIdIn(meetingIds).stream()
+                .map(Analysis::getBlockerKeywords)
+                .filter(Objects::nonNull)
+                .flatMap(List::stream)
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(kw -> !kw.isEmpty())
+                .distinct()
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -1381,6 +1414,10 @@ public class AnalysisService {
 
             prompt.append("""
                     위 데이터를 바탕으로 리더를 위한 미팅 전 코칭 가이드를 생성하세요.
+                    OVERREPORT, UNDERREPORT, SAFE 등 입력에 포함된 내부 분류 코드명은 출력에 그대로 쓰지 마세요. 
+                    필요할 때는 의미를 일상적인 한국어로 풀어 쓰세요. 예를 들어 UNDERREPORT는 “자기 평가 점수가 대화 행동 기반 점수보다 낮았습니다”처럼 표현하세요.
+                    분류값만으로 멤버의 성향이나 심리 상태를 단정하지 마세요. 풀어 쓸 근거가 부족하면 해당 분류에 대한 언급을 생략하세요.
+                    이 규칙은 focusArea, guideSummary, evidence, suggestedQuestions의 모든 출력 문구에 적용하세요.
 
                     [focusArea]
                     - 이번 미팅의 코칭 핵심 키워드를 짧게 작성하세요. 예: 경청 강화, 약속 점검.
@@ -2201,7 +2238,9 @@ public class AnalysisService {
     // @Transactional 미적용: 블로커 처방을 외부 LLM으로 생성하므로 DB 커넥션을 길게 점유하지 않도록
     // 조회/캐시 확인은 트랜잭션 없이, 캐시 저장만 TransactionTemplate으로 짧게 처리한다.
     public BlockerPyramidResponse getBlockerData(Long teamId) {
-        List<Meeting> meetings = meetingRepository.findByTeamIdOrderByCreatedAtDesc(teamId);
+        List<Meeting> meetings = meetingRepository
+                .findByTeamIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(
+                        teamId, LocalDateTime.now().minusMonths(6));
         if (meetings.isEmpty()) return new BlockerPyramidResponse(List.of(), List.of());
 
         List<Long> meetingIds = meetings.stream().map(Meeting::getId).toList();
