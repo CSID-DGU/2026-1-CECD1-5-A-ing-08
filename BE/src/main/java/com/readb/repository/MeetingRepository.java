@@ -6,11 +6,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface MeetingRepository extends JpaRepository<Meeting, Long> {
 
     List<Meeting> findByTeamIdOrderByCreatedAtDesc(Long teamId);
+    List<Meeting> findByTeamIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(
+            Long teamId, LocalDateTime createdAt);
 
     List<Meeting> findByMemberIdOrderByCreatedAtDesc(Long memberId);
     Page<Meeting> findByMemberId(Long memberId, Pageable pageable);
