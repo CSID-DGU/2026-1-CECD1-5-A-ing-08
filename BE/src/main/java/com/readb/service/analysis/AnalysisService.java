@@ -191,10 +191,12 @@ public class AnalysisService {
               owner: 약속한 사람 (leader 또는 member)
 
             [Few-shot 예시]
+            아래 예시는 분류 기준을 보여주기 위한 가상의 대화이며 분석 대상이 아닙니다.
+            text는 반드시 사용자 메시지로 주어진 전사에서만 인용하세요. 예시 문장을 결과에 넣지 마세요.
 
             예시 1 — 한 turn 안의 두 문장이 각각 V와 I에 해당:
             리더: "요즘 배포 쪽은 어때요?"
-            멤버: "솔직히 쿠버네티스는 아직 잘 몰라서 막막해요. 그래서 스테이징에 먼저 띄워보면서 설정을 하나씩 정리해보려고요."
+            멤버: "솔직히 정산 로직은 아직 잘 몰라서 막막해요. 그래서 기존 코드를 먼저 읽으면서 흐름을 하나씩 정리해보려고요."
             분류: 첫 문장 vulnerability(V-2), 둘째 문장 initiative(I-1) / 문장마다 따로 인용
 
             예시 2 — 돌려 말하는 constructiveDissent:
@@ -237,7 +239,7 @@ public class AnalysisService {
             멤버: "그 방식은 비용이 계속 나갈 것 같아요. 그리고 일정도 이번 주 안에는 무리일 것 같아요."
             분류: constructiveDissent 2개(D-5 "외부 라이브러리 도입", D-5 "이번 주 일정") / 서로 다른 사안
 
-            반드시 아래 JSON 형식으로만 응답하세요. 배열 항목 수는 예시와 무관하게 실제로 찾은 만큼 넣으세요(0개도 가능):
+            반드시 아래 JSON 형식으로만 응답하세요. 배열 항목 수는 예시와 무관하게 실제로 찾은 만큼 넣고, 해당하는 발화가 없으면 빈 배열로 두세요:
             {
               "speechActs": {
                 "vulnerability": [{"text": "해당 문장 원문 그대로", "timestamp": 초단위_숫자, "target": "사안", "confidence": "high 또는 medium", "rule": "V-1"}],
@@ -470,8 +472,9 @@ public class AnalysisService {
 
         String step2Raw = geminiAdapter.chat(STEP2_SYSTEM, transcript);
         Map<String, Object> step2 = parseJson(step2Raw);
+        int dropped = dropUnquotedSpeechActs(step2, toPlainTranscript(transcript));
         dedupeSpeechActsByTarget(step2);
-        log.info("Step2(Gemini) 완료. meetingId={}", meetingId);
+        log.info("Step2(Gemini) 완료. meetingId={}, 전사에 없는 인용 제거={}", meetingId, dropped);
 
         String step3UserPrompt = buildStep3UserPrompt(step2, surveyScore, durationSec, prevPromises, context);
         String step3Raw = geminiAdapter.chat(STEP3_SYSTEM, step3UserPrompt);
@@ -653,8 +656,8 @@ public class AnalysisService {
         return Math.min(100.0, score);
     }
 
-    // 세는 단위는 사안: 유형별로 같은 turn(timestamp)·같은 사안(target)의 중복 인용은 첫 항목만 남긴다.
-    // 한 turn에서 서로 다른 사안은 각각 센다. target이 없으면 timestamp만으로 판단(기존 동작).
+    // 세는 단위는 사안: 유형별로 같은 사안(target)은 미팅 전체에서 1번만 센다(리더 반박 후 재반대 포함).
+    // target이 없으면 같은 timestamp(turn)를 1번만 센다.
     @SuppressWarnings("unchecked")
     static void dedupeSpeechActsByTarget(Map<String, Object> step2) {
         if (!(step2.get("speechActs") instanceof Map<?, ?> acts)) return;
@@ -662,10 +665,45 @@ public class AnalysisService {
             if (!(e.getValue() instanceof List<?> list)) continue;
             Set<String> seen = new HashSet<>();
             e.setValue(list.stream()
-                    .filter(i -> !(i instanceof Map<?, ?> m && m.get("timestamp") instanceof Number ts)
-                            || seen.add(ts.doubleValue() + "|"
-                                    + (m.get("target") instanceof String t ? t.replaceAll("\\s+", "") : "")))
+                    .filter(i -> {
+                        if (!(i instanceof Map<?, ?> m)) return true;
+                        if (m.get("target") instanceof String t && !t.isBlank()) {
+                            return seen.add("t:" + t.replaceAll("\\s+", ""));
+                        }
+                        return !(m.get("timestamp") instanceof Number ts) || seen.add("s:" + ts.doubleValue());
+                    })
                     .toList());
+        }
+    }
+
+    // 전사에 실제로 없는 인용(few-shot 예시 문장 등)은 버리고 버린 개수를 돌려준다. 공백 차이는 무시한다.
+    // shortcut: 구두점 차이도 불일치로 본다, 로그에서 진짜 발화가 버려지는 게 보이면 구두점도 정규화.
+    @SuppressWarnings("unchecked")
+    static int dropUnquotedSpeechActs(Map<String, Object> step2, String plainText) {
+        if (plainText == null || plainText.isBlank()) return 0;
+        if (!(step2.get("speechActs") instanceof Map<?, ?> acts)) return 0;
+        String normalized = plainText.replaceAll("\\s+", "");
+        int dropped = 0;
+        for (Map.Entry<String, Object> e : ((Map<String, Object>) acts).entrySet()) {
+            if (!(e.getValue() instanceof List<?> list)) continue;
+            List<?> kept = list.stream()
+                    .filter(i -> i instanceof Map<?, ?> m && m.get("text") instanceof String q
+                            && !q.isBlank() && normalized.contains(q.replaceAll("\\s+", "")))
+                    .toList();
+            dropped += list.size() - kept.size();
+            e.setValue(kept);
+        }
+        return dropped;
+    }
+
+    // 녹음 전사는 Groq verbose_json 원문이라 인용 검증은 이스케이프가 풀린 "text" 필드로 한다.
+    private String toPlainTranscript(String transcript) {
+        if (transcript == null || !transcript.startsWith("{")) return transcript;
+        try {
+            var text = objectMapper.readTree(transcript).path("text");
+            return text.isTextual() ? text.asText() : transcript;
+        } catch (Exception e) {
+            return transcript;
         }
     }
 
@@ -705,12 +743,7 @@ public class AnalysisService {
         try {
             String userPrompt = objectMapper.writeValueAsString(
                     Map.of("surveyTopic", surveyTopic.trim(), "transcript", transcript));
-            // 녹음 전사는 Groq verbose_json 원문이라 인용 검증은 이스케이프가 풀린 "text" 필드로 한다.
-            String plainText = transcript;
-            if (transcript.startsWith("{")
-                    && objectMapper.readTree(transcript).path("text").isTextual()) {
-                plainText = objectMapper.readTree(transcript).path("text").asText();
-            }
+            String plainText = toPlainTranscript(transcript);
             boolean speakerLabeled = transcript.contains("[leader]") && transcript.contains("[member]");
             AlignmentResult result = computeAlignment(parseJson(geminiAdapter.chat(ALIGNMENT_SYSTEM, userPrompt)),
                     plainText, speakerLabeled);
