@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import logoUrl from '@/assets/logo.svg';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import { ROUTES } from '@/constants/routes';
@@ -37,7 +38,12 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-white px-6">
       <section className="w-full max-w-sm">
         <div className="mb-8 text-center">
-          <h1 className="text-4xl font-bold tracking-normal text-black">READB</h1>
+          <h1 className="flex items-center justify-center gap-2.5">
+            <img src={logoUrl} alt="" width={164} height={161} className="h-[50px] w-auto" />
+            <span className="font-['Plus_Jakarta_Sans',sans-serif] text-[40px] font-extrabold leading-none text-[#1c2d52]">
+              ReadB
+            </span>
+          </h1>
           <p className="mt-4 text-sm text-gray-500">
             아직 계정이 없으신가요?{' '}
             <Link to="/signup" className="font-medium text-black underline-offset-4 hover:underline">
