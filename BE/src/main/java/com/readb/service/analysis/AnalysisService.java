@@ -51,6 +51,7 @@ import com.readb.domain.team.TeamCoachingCache;
 import com.readb.domain.team.TeamBlockerCache;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -78,7 +79,16 @@ public class AnalysisService {
 
     // ── 프롬프트 ──────────────────────────────────────────────────────────────
 
-    private static final String STEP2_SYSTEM = """
+    // 추출량 감소 원인 분리용 토글 대상(analysis.step2.example-warning=false면 프롬프트에서 뺌)
+    static final String STEP2_EXAMPLE_WARNING = """
+            아래 예시는 분류 기준을 보여주기 위한 가상의 대화이며 분석 대상이 아닙니다.
+            text는 반드시 사용자 메시지로 주어진 전사에서만 인용하세요. 예시 문장을 결과에 넣지 마세요.
+            """;
+
+    @Value("${analysis.step2.example-warning:true}")
+    private boolean step2ExampleWarning = true;
+
+    static final String STEP2_SYSTEM = """
             당신은 1on1 미팅 전사 텍스트에서 Speech Act를 추출하는 전문가입니다.
 
             [이론적 배경]
@@ -146,7 +156,7 @@ public class AnalysisService {
                판단 방법: 직전 리더 발화나 팀의 기존 방향을 먼저 확인하고, 멤버 문장이 그와 다른 입장인지로 판단하세요.
 
             3. initiative (Commissive Act — 미래 행동에 대한 자발적 제안)
-               정의: 지시 없이 꺼낸 아이디어나 앞으로의 행동 가운데 '무엇을' 할지가 구체적으로 드러나는 것
+               정의: 지시 없이 꺼낸 아이디어나 앞으로의 행동 가운데 '무엇을' '어떻게' 할지가 구체적으로 드러나는 것
                포함:
                - I-1 자발적 실행 제안: "제가 먼저 만들어볼게요", "이번 주에 테스트 코드부터 붙여볼게요"
                - I-2 무엇을·어떻게가 드러나는 아이디어(가정형 포함): "알림을 키워드별로 묶어서 보여주면 어떨까요"
@@ -154,13 +164,12 @@ public class AnalysisService {
                - I-4 구체적인 대상이 있는 앞으로의 행동 의지("~해보고 싶어요", "~하려고요", "~할게요"):
                  "모니터링 대시보드를 직접 만들어보고 싶어요", "다음엔 성능 테스트 도구를 써보려고요", "DB 범위는 팀이랑 논의해볼게요"
                  I-4는 문장의 행동 동사가 앞으로의 일("~해보고 싶어요", "~하려고요", "~할게요", "~하면 좋겠어요")일 때만 적용합니다.
-               - 과거형("~했어요", "~했거든요", "~해 뒀어요", "~잡았어요")으로 끝나는 문장은 내용과 관계없이 initiative가 아닙니다(I-X2).
                - 행동 동사가 없는 짧은 말("~있으면요", "~그렇죠"), 현재 상태나 불편함 설명("~해서 지저분해요")은 initiative가 아닙니다.
                제외:
                - I-X1 하겠다는 행동 없이 관심이나 감상만 말하는 것: "보안 쪽에 관심은 있어요", "그 분야 재밌을 것 같아요"
                  (단, 같은 turn에 "~해보고 싶어요"처럼 구체적 행동이 이어지면 그 문장은 I-4로 포함합니다)
                - I-X2 과거 작업 경과 보고(이미 한 일을 설명): "API는 버전별로 나눠서 붙여놨거든요", "그렇게 처리해 뒀어요"
-               - I-X3 외부 일정(세미나, 교육, 컨퍼런스, 행사)에 참석·수강하는 것 자체. 시제와 관계없이 제외합니다:
+               - I-X3 이미 계획된 외부 일정(세미나, 교육, 컨퍼런스, 행사)에 참석·수강하는 것 자체. 시제와 관계없이 제외합니다:
                  "세미나 신청해 뒀어요", "다음 주 교육 들으려고요", "컨퍼런스 가보려고요".
                  참석을 계기로 '무엇을' 하겠다는 구체 행동이 같은 turn에 이어지면 그 문장만 I-4로 포함합니다.
                  스스로 정한 업무·학습 행동은 I-4로 포함하되, 외부 일정 참석·수강은 학습 행동으로 보지 않습니다.
@@ -196,8 +205,7 @@ public class AnalysisService {
               owner: 약속한 사람 (leader 또는 member)
 
             [Few-shot 예시]
-            아래 예시는 분류 기준을 보여주기 위한 가상의 대화이며 분석 대상이 아닙니다.
-            text는 반드시 사용자 메시지로 주어진 전사에서만 인용하세요. 예시 문장을 결과에 넣지 마세요.
+            """ + STEP2_EXAMPLE_WARNING + """
 
             예시 1 — 한 turn 안의 두 문장이 각각 V와 I에 해당:
             리더: "요즘 배포 쪽은 어때요?"
@@ -477,11 +485,16 @@ public class AnalysisService {
 
         List<String> teamBlockerKeywords = loadRecentTeamBlockerKeywords(meeting);
         String step2Input = buildStep2Input(transcript, teamBlockerKeywords);
-        String step2Raw = geminiAdapter.chat(STEP2_SYSTEM, step2Input);
+        String step2System = step2ExampleWarning ? STEP2_SYSTEM : STEP2_SYSTEM.replace(STEP2_EXAMPLE_WARNING, "");
+        String step2Raw = geminiAdapter.chat(step2System, step2Input);
         Map<String, Object> step2 = parseJson(step2Raw);
+        // 추출량 감소 원인 분리용: LLM 원본 → 인용 필터 → 사안 중복 제거 단계별 개수(high/medium)
+        String rawStats = speechActStats(step2);
         int dropped = dropUnquotedSpeechActs(step2, toPlainTranscript(transcript));
+        String filteredStats = speechActStats(step2);
         dedupeSpeechActsByTarget(step2);
-        log.info("Step2(Gemini) 완료. meetingId={}, 전사에 없는 인용 제거={}", meetingId, dropped);
+        log.info("Step2(Gemini) 완료. meetingId={}, 예시경고={}, 전사에 없는 인용 제거={}\n  원본: {}\n  인용필터 후: {}\n  중복제거 후: {}",
+                meetingId, step2ExampleWarning, dropped, rawStats, filteredStats, speechActStats(step2));
 
         String step3UserPrompt = buildStep3UserPrompt(step2, surveyScore, durationSec, prevPromises, context);
         String step3Raw = geminiAdapter.chat(STEP3_SYSTEM, step3UserPrompt);
@@ -725,10 +738,27 @@ public class AnalysisService {
                     .filter(i -> i instanceof Map<?, ?> m && m.get("text") instanceof String q
                             && !q.isBlank() && normalized.contains(q.replaceAll("\\s+", "")))
                     .toList();
+            list.stream().filter(i -> !kept.contains(i))
+                    .forEach(i -> log.info("전사에 없는 인용 제거 [{}]: {}", e.getKey(), i));
             dropped += list.size() - kept.size();
             e.setValue(kept);
         }
         return dropped;
+    }
+
+    // 유형별 "총(high h/medium m)" 요약. 예: vulnerability=3(h2/m1)
+    @SuppressWarnings("unchecked")
+    static String speechActStats(Map<String, Object> step2) {
+        if (!(step2.get("speechActs") instanceof Map<?, ?> acts)) return "없음";
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Object> e : ((Map<String, Object>) acts).entrySet()) {
+            if (!(e.getValue() instanceof List<?> list)) continue;
+            long high = list.stream().filter(i -> i instanceof Map<?, ?> m && "high".equals(m.get("confidence"))).count();
+            long medium = list.stream().filter(i -> i instanceof Map<?, ?> m && "medium".equals(m.get("confidence"))).count();
+            sb.append(e.getKey()).append('=').append(list.size())
+                    .append("(h").append(high).append("/m").append(medium).append(") ");
+        }
+        return sb.toString().trim();
     }
 
     // 녹음 전사는 Groq verbose_json 원문이라 인용 검증은 이스케이프가 풀린 "text" 필드로 한다.
