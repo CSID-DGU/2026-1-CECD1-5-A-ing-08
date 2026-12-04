@@ -724,19 +724,20 @@ public class AnalysisService {
         }
     }
 
-    // 전사에 실제로 없는 인용(few-shot 예시 문장 등)은 버리고 버린 개수를 돌려준다. 공백 차이는 무시한다.
-    // shortcut: 구두점 차이도 불일치로 본다, 로그에서 진짜 발화가 버려지는 게 보이면 구두점도 정규화.
+    // 전사에 실제로 없는 인용(few-shot 예시 문장 등)은 버리고 버린 개수를 돌려준다.
+    // LLM이 접속사·어미를 조금 바꿔 인용하므로 완전 일치 대신 4글자 조각 60% 이상이 전사에 있으면 인정한다.
+    // (10회차 로그: 실제 발화 0.79~0.96, 예시 문장 0.07~0.44)
     @SuppressWarnings("unchecked")
     static int dropUnquotedSpeechActs(Map<String, Object> step2, String plainText) {
         if (plainText == null || plainText.isBlank()) return 0;
         if (!(step2.get("speechActs") instanceof Map<?, ?> acts)) return 0;
-        String normalized = plainText.replaceAll("\\s+", "");
+        String normalized = plainText.replaceAll(NON_LETTER, "");
         int dropped = 0;
         for (Map.Entry<String, Object> e : ((Map<String, Object>) acts).entrySet()) {
             if (!(e.getValue() instanceof List<?> list)) continue;
             List<?> kept = list.stream()
                     .filter(i -> i instanceof Map<?, ?> m && m.get("text") instanceof String q
-                            && !q.isBlank() && normalized.contains(q.replaceAll("\\s+", "")))
+                            && isQuotedIn(q, normalized))
                     .toList();
             list.stream().filter(i -> !kept.contains(i))
                     .forEach(i -> log.info("전사에 없는 인용 제거 [{}]: {}", e.getKey(), i));
@@ -744,6 +745,18 @@ public class AnalysisService {
             e.setValue(kept);
         }
         return dropped;
+    }
+
+    private static final String NON_LETTER = "[^\\p{L}\\p{N}]+";
+
+    static boolean isQuotedIn(String quote, String normalizedTranscript) {
+        String q = quote.replaceAll(NON_LETTER, "");
+        if (q.length() < 4) return !q.isEmpty() && normalizedTranscript.contains(q);
+        int total = q.length() - 3, hit = 0;
+        for (int i = 0; i < total; i++) {
+            if (normalizedTranscript.contains(q.substring(i, i + 4))) hit++;
+        }
+        return hit >= total * 0.6;
     }
 
     // 유형별 "총(high h/medium m)" 요약. 예: vulnerability=3(h2/m1)
