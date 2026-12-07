@@ -1,7 +1,7 @@
-# ReadB API 명세서 v2.9
+# ReadB API 명세서 v4.7
 
 > **Base URL**: `https://api.readb.io` (개발: `http://localhost:8080`)  
-> **버전**: `v1` | **문서 버전**: v2.9 (2026-06-15)  
+> **버전**: `v1` | **문서 버전**: v4.7 (2026-12-08)
 > **인증**: JWT Bearer Token (`Authorization: Bearer <token>`)  
 > **응답 형식**: 모든 응답은 `ApiResponse<T>` 래퍼 사용
 
@@ -337,6 +337,22 @@ Authorization: Bearer <token>
 | PROFILE_IMAGE_TOO_LARGE | 413 | 100KB 초과 |
 | FORBIDDEN | 403 | 다른 팀 사람의 이미지 조회 |
 | USER_NOT_FOUND | 404 | 존재하지 않는 사용자 |
+
+---
+
+### 2.5 내 기준 음성 특징 조회·삭제
+
+미팅 중 등록한 기준 음성의 특징만 저장하며 녹음 원본은 이 API의 저장 대상이 아니다. 저장에 동의하지 않은 기준 발화는 조회되지 않는다.
+
+```
+GET /api/v1/users/me/voice-profile
+DELETE /api/v1/users/me/voice-profile
+Authorization: Bearer <token>
+```
+
+**조회 응답** `200` — `data: true`이면 현재 버전의 기준 음성 특징이 등록된 상태, `false`이면 미등록 또는 재등록이 필요한 상태이다.
+
+**삭제 응답** `200` — `data: null`. 저장된 특징이 없어도 성공한다. 진행 중인 미팅의 메모리 내 화자 프로필은 삭제하지 않는다.
 
 ---
 
@@ -1000,6 +1016,71 @@ Authorization: Bearer <token> (MEMBER)
 ---
 
 ## 7. RECORDING & ANALYSIS
+
+### 7.0 실시간 발화 비율 기준 음성 및 세션
+
+미팅 리더가 기준 음성 상태를 확인하고, 리더·멤버 각각 저장된 특징을 재사용(`REUSE`)할지 이번 미팅에서 녹음(`RECORD`)할지 선택한다. 새 기준 음성 특징의 다음 미팅 사용은 `saveForFuture`로 결정한다.
+
+**등록 상태 조회**
+```
+GET /api/v1/meetings/{meetingId}/voice-profiles/status
+Authorization: Bearer <token> (해당 미팅 리더)
+```
+
+Response `200` — `data: { "leaderRegistered": true, "memberRegistered": false }`. 현재 특징 버전으로 재사용 가능한 프로필만 `true`이다.
+
+**세션 시작**
+```
+POST /api/v1/meetings/{meetingId}/talk-ratio/session
+Authorization: Bearer <token> (해당 미팅 리더)
+Content-Type: application/json
+```
+
+Request Body:
+```json
+{
+  "leaderMode": "REUSE",
+  "memberMode": "RECORD",
+  "saveForFuture": true
+}
+```
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| `leaderMode`, `memberMode` | `REUSE` 또는 `RECORD` | 저장된 특징 사용 또는 새 기준 발화 녹음. 두 필드 모두 필요 |
+| `saveForFuture` | boolean | 이번에 녹음한 특징을 사용자별 프로필로 저장. 생략 시 `false` |
+
+Response `200` — `data: { "recordLeader": false, "recordMember": true }`. 각 값이 `true`인 사람만 아래 기준 발화 등록 API를 호출한다. 두 사람 모두 `REUSE`이면 별도 등록 없이 청크를 전송할 수 있다.
+
+**기준 발화 등록**
+```
+POST /api/v1/meetings/{meetingId}/calibrate/leader
+POST /api/v1/meetings/{meetingId}/calibrate/member
+Authorization: Bearer <token> (해당 미팅 리더)
+Content-Type: multipart/form-data   (파트 이름: audio)
+```
+
+Response `200` — `data: null`. 세션에서 해당 사람을 `RECORD`로 선택한 경우에만 등록할 수 있다. `saveForFuture`가 `true`이면 추출한 특징을 해당 사용자 프로필에 저장한다.
+
+**세션 종료**
+```
+DELETE /api/v1/meetings/{meetingId}/talk-ratio/session
+Authorization: Bearer <token> (해당 미팅 리더)
+```
+
+Response `200` — `data: null`. 메모리 내 발화 비율 세션과 스트림을 종료한다. 저장된 사용자 특징은 삭제하지 않는다. 녹음 시작이 실패한 경우에도 이 API로 세션을 정리한다.
+
+**호출 순서**: 등록 상태 조회 → 세션 시작 → 응답에서 `true`인 사람의 기준 발화 등록 → 실시간 오디오 청크 전송 → 세션 종료. `REUSE`에는 저장된 프로필이 필요하며, 미팅 상태는 `CREATED`여야 한다.
+
+**에러**
+| 코드 | HTTP | 상황 |
+|------|------|------|
+| MEETING_NOT_FOUND | 404 | 미팅 없음 (미팅별 API) |
+| FORBIDDEN | 403 | 해당 미팅의 리더가 아님 (미팅별 API) |
+| INVALID_INPUT | 400 | 미팅 상태가 `CREATED`가 아님, 선택값 누락, 저장된 프로필 없는 `REUSE`, 이미 세션이 존재함, 등록 대상이 아닌 사람의 기준 발화 등록 |
+| ANALYSIS_FAILED | 500 | 기준 발화에서 충분한 음성 특징을 추출하지 못함 |
+
+---
 
 ### 7.1 녹음 파일 업로드
 ```
@@ -2471,3 +2552,4 @@ trendDelta = thisMonth.avg - avg(prior3MonthMeans)
 | 2026-11-23 | v4.4 | 1.2 refreshToken 만료 14일 → 12시간. 1.3 갱신 응답을 실코드 기준 `accessToken`만으로 정정. 인증 실패 시 403(본문 없음) → 401 `UNAUTHORIZED`. FE 토큰 저장소 localStorage → sessionStorage. |
 | 2026-11-23 | v4.5 | **3.2c절 신규**: `POST /teams/{teamId}/invite-code` 초대 코드 재발급 (해당 팀 리더 전용, 기존 코드 즉시 무효). |
 | 2026-11-23 | v4.6 | **2.4절 신규**: 프로필 이미지 업로드·삭제·조회 (`/users/me/profile-image`, `/users/{userId}/profile-image`). DB: `user_profile_images` 테이블 추가 (`BE/db/migrations/2026-11-23_user_profile_images.sql`). |
+| 2026-12-08 | v4.7 | **2.5·7.0절 신규**: 사용자 기준 음성 특징 조회·삭제, 미팅별 등록 상태 조회, 재사용·재등록 선택을 받는 발화 비율 세션 시작·종료 및 기준 발화 등록 흐름 명세. DB: `user_voice_profiles` 테이블 (`BE/db/migrations/2026-12-01_user_voice_profiles.sql`). |

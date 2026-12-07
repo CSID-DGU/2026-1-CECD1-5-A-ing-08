@@ -6,6 +6,9 @@ import com.readb.common.exception.ErrorCode;
 import com.readb.domain.meeting.Meeting;
 import com.readb.domain.talk.TalkSession;
 import com.readb.dto.talk.TalkRatioEvent;
+import com.readb.dto.talk.StartTalkRatioRequest;
+import com.readb.dto.talk.StartTalkRatioResponse;
+import com.readb.dto.talk.VoiceProfileStatusResponse;
 import com.readb.repository.MeetingRepository;
 import com.readb.service.talk.SseEmitterRegistry;
 import com.readb.service.talk.TalkRatioService;
@@ -27,13 +30,33 @@ public class TalkRatioController {
     private final SseEmitterRegistry sseEmitterRegistry;
     private final MeetingRepository meetingRepository;
 
+    @GetMapping("/voice-profiles/status")
+    public ApiResponse<VoiceProfileStatusResponse> profileStatus(
+            @PathVariable Long meetingId, @AuthenticationPrincipal Long userId) {
+        return ApiResponse.ok(talkRatioService.profileStatus(requireLeader(meetingId, userId)));
+    }
+
+    @PostMapping("/talk-ratio/session")
+    public ApiResponse<StartTalkRatioResponse> startSession(
+            @PathVariable Long meetingId, @AuthenticationPrincipal Long userId,
+            @RequestBody StartTalkRatioRequest request) {
+        return ApiResponse.ok(talkRatioService.startSession(requireLeader(meetingId, userId), request));
+    }
+
+    @DeleteMapping("/talk-ratio/session")
+    public ApiResponse<Void> stopSession(@PathVariable Long meetingId, @AuthenticationPrincipal Long userId) {
+        requireLeader(meetingId, userId);
+        talkRatioService.endSession(meetingId);
+        return ApiResponse.ok();
+    }
+
     @PostMapping("/calibrate/leader")
     public ApiResponse<Void> calibrateLeader(
             @PathVariable Long meetingId,
             @AuthenticationPrincipal Long userId,
             @RequestParam("audio") MultipartFile audio) throws IOException {
-        requireLeader(meetingId, userId);
-        talkRatioService.calibrateLeader(meetingId, audio);
+        Meeting meeting = requireLeader(meetingId, userId);
+        talkRatioService.calibrateLeader(meeting, audio);
         return ApiResponse.ok();
     }
 
@@ -42,8 +65,8 @@ public class TalkRatioController {
             @PathVariable Long meetingId,
             @AuthenticationPrincipal Long userId,
             @RequestParam("audio") MultipartFile audio) throws IOException {
-        requireLeader(meetingId, userId);
-        talkRatioService.calibrateMember(meetingId, audio);
+        Meeting meeting = requireLeader(meetingId, userId);
+        talkRatioService.calibrateMember(meeting, audio);
         return ApiResponse.ok();
     }
 
@@ -78,10 +101,11 @@ public class TalkRatioController {
         return ApiResponse.ok(TalkRatioEvent.of(session));
     }
 
-    private void requireLeader(Long meetingId, Long userId) {
+    private Meeting requireLeader(Long meetingId, Long userId) {
         Meeting meeting = meetingRepository.findById(meetingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEETING_NOT_FOUND));
         if (!meeting.getLeaderId().equals(userId)) throw new BusinessException(ErrorCode.FORBIDDEN);
+        return meeting;
     }
 
     private void requireParticipant(Long meetingId, Long userId) {

@@ -6,7 +6,7 @@ import { useTalkRatioStream } from "@/features/meeting/useTalkRatioStream";
 import TalkRatioBadge from "@/components/meeting/TalkRatioBadge";
 import { useUploadRecording } from "@/features/meeting/useUploadRecording";
 import { useMeetingDetail } from "@/features/meeting/useMeetingDetail";
-import StartMeetingModal from "@/components/ui/StartMeetingModal";
+import StartMeetingModal, { type VoiceStartChoice } from "@/components/ui/StartMeetingModal";
 import EndMeetingModal from "@/components/ui/EndMeetingModal";
 import RecordingFloatingBar from "@/components/ui/RecordingFloatingBar";
 import AnalysisLoading from "@/components/loading/AnalysisLoading";
@@ -20,6 +20,7 @@ import { usePreBriefing } from "@/features/meeting/usePreBriefing";
 import { useSurveyCompletion } from "@/features/meeting/useSurveyCompletion";
 import { useMemberChecklist } from "@/features/meeting/useMemberChecklist";
 import type { MemberInsightActionPlan, MemberInsightPromise } from "@/types/memberInsight";
+import apiClient from "@/api/client";
 
 type LocalStatus = "pending" | "recording" | "uploading" | "analyzing" | "completed" | "error";
 
@@ -58,10 +59,19 @@ export default function MeetingDetailPage() {
     }
   }, [meeting?.status]);
 
-  const handleStartRecording = useCallback(async () => {
-    await recorder.start();
-    setLocalStatus("recording");
-  }, [recorder]);
+  const handleStartRecording = useCallback(async (choice: VoiceStartChoice) => {
+    if (!meetingId) return;
+    const response = await apiClient.post<{ data: { recordLeader: boolean; recordMember: boolean } }>(
+      `/api/v1/meetings/${meetingId}/talk-ratio/session`, choice,
+    );
+    try {
+      await recorder.start(response.data.data);
+      setLocalStatus("recording");
+    } catch (error) {
+      await apiClient.delete(`/api/v1/meetings/${meetingId}/talk-ratio/session`).catch(() => undefined);
+      throw error;
+    }
+  }, [meetingId, recorder]);
 
   const performUpload = useCallback(async (id: string, blob: Blob, durationSec: number) => {
     setLocalStatus("uploading");
@@ -293,7 +303,7 @@ export default function MeetingDetailPage() {
           <IotPanel ratio={ratio} isRecording={localStatus === 'recording'} />
         </div>
 
-        <StartMeetingModal isOpen={showStart} onClose={() => setShowStart(false)} onStart={handleStartRecording} />
+        <StartMeetingModal isOpen={showStart} meetingId={Number(meetingId)} onClose={() => setShowStart(false)} onStart={handleStartRecording} />
         <EndMeetingModal isOpen={showEnd} onClose={() => setShowEnd(false)} onEnd={handleEndMeeting} />
         <RecordingFloatingBar
           isRecording={recorder.isRecording}

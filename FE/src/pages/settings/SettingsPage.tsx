@@ -9,6 +9,7 @@ import { changePassword, deleteProfileImage, updateProfile, uploadProfileImage }
 import UserAvatar from '@/features/user/UserAvatar';
 import { bumpProfileImage, useProfileImage } from '@/features/user/useProfileImage';
 import { resizeProfileImage } from '@/utils/resizeImage';
+import apiClient from '@/api/client';
 
 // 회원가입(SignupRequest)과 같은 규칙
 const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[@$!%*#?&])[A-Za-z\d@$!%*#?&]{8,}$/;
@@ -237,8 +238,48 @@ export default function SettingsPage() {
           <ProfileImageSection />
           <ProfileSection />
           <PasswordSection />
+          <VoiceProfileSection />
         </div>
       </div>
     </PageLayout>
+  );
+}
+
+function VoiceProfileSection() {
+  const [registered, setRegistered] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiClient.get<{ data: boolean }>('/api/v1/users/me/voice-profile')
+      .then(({ data }) => setRegistered(data.data))
+      .catch(() => setError('기준 음성 상태를 확인하지 못했습니다.'));
+  }, []);
+
+  const remove = async () => {
+    if (!window.confirm('저장된 기준 음성을 삭제하시겠습니까? 다음 미팅에서 다시 등록해야 합니다.')) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiClient.delete('/api/v1/users/me/voice-profile');
+      setRegistered(false);
+    } catch {
+      setError('기준 음성을 삭제하지 못했습니다. 다시 시도해 주세요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-5">
+      <h2 className="font-semibold text-gray-900">기준 음성</h2>
+      <p className="mt-2 text-sm text-gray-500">등록과 재등록은 미팅 시작 화면에서 할 수 있습니다.</p>
+      <p className="mt-2 text-sm">{registered === null ? '상태 확인 중' : registered ? '등록됨' : '미등록'}</p>
+      {registered && <button type="button" onClick={remove} disabled={busy}
+        className="mt-3 rounded-lg border border-red-200 px-3 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50">
+        {busy ? '삭제 중...' : '저장된 기준 음성 삭제'}
+      </button>}
+      {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+    </section>
   );
 }

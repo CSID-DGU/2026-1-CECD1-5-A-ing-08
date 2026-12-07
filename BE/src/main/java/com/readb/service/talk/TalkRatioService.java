@@ -4,6 +4,14 @@ import com.readb.common.exception.BusinessException;
 import com.readb.common.exception.ErrorCode;
 import com.readb.domain.talk.TalkSession;
 import com.readb.domain.talk.ClassifiedSpeech;
+import com.readb.domain.talk.UserVoiceProfile;
+import com.readb.domain.talk.SpeakerProfile;
+import com.readb.domain.meeting.Meeting;
+import com.readb.domain.meeting.MeetingStatus;
+import com.readb.dto.talk.StartTalkRatioRequest;
+import com.readb.dto.talk.StartTalkRatioResponse;
+import com.readb.dto.talk.VoiceProfileStatusResponse;
+import com.readb.repository.UserVoiceProfileRepository;
 import com.readb.dto.talk.ActiveTalkRatioResponse;
 import com.readb.dto.talk.TalkRatioEvent;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +32,7 @@ public class TalkRatioService {
 
     private final AudioAnalyzer audioAnalyzer;
     private final SseEmitterRegistry sseEmitterRegistry;
+    private final UserVoiceProfileRepository voiceProfileRepository;
     private final Map<Long, TalkSession> sessions = new ConcurrentHashMap<>();
 
     // 가장 최근에 청크가 들어온(=현재 진행 중인) 세션 — IoT 디바이스가 미팅 ID 없이 폴링하기 위함.
@@ -32,25 +41,87 @@ public class TalkRatioService {
     private Long activeMeetingId;
     private long activeUpdatedAtMs;
 
-    public void calibrateLeader(Long meetingId, MultipartFile audio) throws IOException {
+    public VoiceProfileStatusResponse profileStatus(Meeting meeting) {
+        return new VoiceProfileStatusResponse(usable(meeting.getLeaderId()) != null,
+                usable(meeting.getMemberId()) != null);
+    }
+
+    private UserVoiceProfile usable(Long userId) {
+        return voiceProfileRepository.findById(userId).filter(UserVoiceProfile::isUsable).orElse(null);
+    }
+
+    public StartTalkRatioResponse startSession(Meeting meeting, StartTalkRatioRequest request) {
+        if (meeting.getStatus() != MeetingStatus.CREATED) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        if (request == null || request.leaderMode() == null || request.memberMode() == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        UserVoiceProfile leader = usable(meeting.getLeaderId());
+        UserVoiceProfile member = usable(meeting.getMemberId());
+        if (request.leaderMode() == StartTalkRatioRequest.Mode.REUSE && leader == null
+                || request.memberMode() == StartTalkRatioRequest.Mode.REUSE && member == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        TalkSession session = new TalkSession();
+        boolean recordLeader = request.leaderMode() == StartTalkRatioRequest.Mode.RECORD;
+        boolean recordMember = request.memberMode() == StartTalkRatioRequest.Mode.RECORD;
+        if (!recordLeader) session.setLeaderProfile(leader.toSpeakerProfile());
+        if (!recordMember) session.setMemberProfile(member.toSpeakerProfile());
+        session.configure(request.saveForFuture(), recordLeader, recordMember);
+        if (sessions.putIfAbsent(meeting.getId(), session) != null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        return new StartTalkRatioResponse(recordLeader, recordMember);
+    }
+
+    public void calibrateLeader(Meeting meeting, MultipartFile audio) throws IOException {
+        TalkSession session = sessions.get(meeting.getId());
+        if (session == null || !session.needsLeaderRecording()) throw new BusinessException(ErrorCode.INVALID_INPUT);
         byte[] pcm = audioAnalyzer.toPcm(audio);
         try {
-            TalkSession session = new TalkSession();
-            session.setLeaderProfile(audioAnalyzer.extractProfile(pcm));
-            sessions.put(meetingId, session);
+            SpeakerProfile profile = audioAnalyzer.extractProfile(pcm);
+            synchronized (session) {
+                if (!session.needsLeaderRecording()) throw new BusinessException(ErrorCode.INVALID_INPUT);
+                if (session.isSaveForFuture()) saveProfile(meeting.getLeaderId(), profile);
+                session.setLeaderProfile(profile);
+            }
         } catch (IllegalArgumentException e) {
             throw new BusinessException(ErrorCode.ANALYSIS_FAILED);
         }
     }
 
-    public void calibrateMember(Long meetingId, MultipartFile audio) throws IOException {
-        TalkSession session = sessions.computeIfAbsent(meetingId, id -> new TalkSession());
+    public void calibrateMember(Meeting meeting, MultipartFile audio) throws IOException {
+        TalkSession session = sessions.get(meeting.getId());
+        if (session == null || !session.needsMemberRecording()) throw new BusinessException(ErrorCode.INVALID_INPUT);
         byte[] pcm = audioAnalyzer.toPcm(audio);
         try {
-            session.setMemberProfile(audioAnalyzer.extractProfile(pcm));
+            SpeakerProfile profile = audioAnalyzer.extractProfile(pcm);
+            synchronized (session) {
+                if (!session.needsMemberRecording()) throw new BusinessException(ErrorCode.INVALID_INPUT);
+                if (session.isSaveForFuture()) saveProfile(meeting.getMemberId(), profile);
+                session.setMemberProfile(profile);
+            }
         } catch (IllegalArgumentException e) {
             throw new BusinessException(ErrorCode.ANALYSIS_FAILED);
         }
+    }
+
+    private void saveProfile(Long userId, SpeakerProfile profile) {
+        UserVoiceProfile stored = voiceProfileRepository.findById(userId).orElse(null);
+        if (stored == null) voiceProfileRepository.save(new UserVoiceProfile(userId, profile));
+        else {
+            stored.replace(profile);
+            voiceProfileRepository.save(stored);
+        }
+    }
+
+    public void deleteProfile(Long userId) {
+        voiceProfileRepository.deleteById(userId);
+    }
+
+    public boolean hasProfile(Long userId) {
+        return usable(userId) != null;
     }
 
     public void processChunk(Long meetingId, MultipartFile audio, Integer sequence) throws IOException {
