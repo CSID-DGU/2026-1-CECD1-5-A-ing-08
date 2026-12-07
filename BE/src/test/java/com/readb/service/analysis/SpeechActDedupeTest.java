@@ -12,7 +12,7 @@ class SpeechActDedupeTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void 유형별로_같은_segment는_한_번만_센다() {
+    void target이_없으면_유형별로_같은_turn은_한_번만_센다() {
         Map<String, Object> acts = new HashMap<>();
         acts.put("vulnerability", List.of(
                 Map.of("text", "잘 몰라서 막막해요", "timestamp", 12),
@@ -22,7 +22,7 @@ class SpeechActDedupeTest {
         acts.put("initiative", List.of(Map.of("text", "스테이징에 먼저 띄워볼게요", "timestamp", 12)));
         Map<String, Object> step2 = new HashMap<>(Map.of("speechActs", acts));
 
-        AnalysisService.dedupeSpeechActsBySegment(step2);
+        AnalysisService.dedupeSpeechActsByTarget(step2);
 
         List<Map<String, Object>> v = (List<Map<String, Object>>) acts.get("vulnerability");
         assertThat(v).extracting(m -> m.get("text"))
@@ -31,9 +31,42 @@ class SpeechActDedupeTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void 같은_turn의_다른_사안은_각각_세고_다른_turn이라도_같은_사안은_한_번만_센다() {
+        Map<String, Object> acts = new HashMap<>();
+        acts.put("constructiveDissent", List.of(
+                Map.of("text", "비용이 계속 나갈 것 같아요", "timestamp", 586, "target", "외부 라이브러리 도입"),
+                Map.of("text", "이번 주 안에는 무리예요", "timestamp", 586, "target", "이번 주 일정"),
+                Map.of("text", "그래도 비용이 걱정돼요", "timestamp", 640, "target", "외부라이브러리 도입")));
+        Map<String, Object> step2 = new HashMap<>(Map.of("speechActs", acts));
+
+        AnalysisService.dedupeSpeechActsByTarget(step2);
+
+        List<Map<String, Object>> d = (List<Map<String, Object>>) acts.get("constructiveDissent");
+        assertThat(d).extracting(m -> m.get("text"))
+                .containsExactly("비용이 계속 나갈 것 같아요", "이번 주 안에는 무리예요");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 전사에_없는_인용은_버리고_개수를_돌려준다() {
+        Map<String, Object> acts = new HashMap<>();
+        acts.put("vulnerability", List.of(
+                Map.of("text", "어떻게 해야 할지조차 몰랐어요.", "timestamp", 236),
+                Map.of("text", "솔직히 쿠버네티스는 아직 잘 몰라서 막막해요.", "timestamp", 0)));
+        Map<String, Object> step2 = new HashMap<>(Map.of("speechActs", acts));
+
+        int dropped = AnalysisService.dropUnquotedSpeechActs(step2, "일단 제일 어려웠던 거는, 어떻게 해야  할지조차 몰랐어요. 그래서요.");
+
+        assertThat(dropped).isEqualTo(1);
+        assertThat((List<Map<String, Object>>) acts.get("vulnerability")).extracting(m -> m.get("text"))
+                .containsExactly("어떻게 해야 할지조차 몰랐어요.");
+    }
+
+    @Test
     void speechActs가_없으면_그대로_둔다() {
         Map<String, Object> step2 = new HashMap<>();
-        AnalysisService.dedupeSpeechActsBySegment(step2);
+        AnalysisService.dedupeSpeechActsByTarget(step2);
         assertThat(step2).isEmpty();
     }
 }

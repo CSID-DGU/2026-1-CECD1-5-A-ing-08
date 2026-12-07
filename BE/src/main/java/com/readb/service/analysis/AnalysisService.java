@@ -97,57 +97,81 @@ public class AnalysisService {
             판별 근거: 존댓말 방향, 보고 vs 질문 패턴, 의사결정 권한 표현
             단, 발화 앞에 [leader] / [member] 라벨이 있으면 추론하지 말고 라벨을 그대로 따르세요.
 
-            Step B. 멤버 segment 전수 검토
+            Step B. 멤버 발화 전수 검토
             리더 발화는 Speech Act 분류 대상에서 제외합니다. 단, 멤버 발화를 판단할 때 직전 리더 발화를 맥락으로 함께 봅니다.
             전사 텍스트의 처음부터 끝까지 모든 멤버 segment를 하나도 빠짐없이 순서대로 검토하세요. 추출 개수에는 상한이 없습니다.
 
-            Step C. 각 멤버 segment의 화행(illocutionary act) 판단
-            세는 단위는 전사 segment입니다. 한 segment는 각 유형에 최대 1번만 셉니다.
-            한 segment 안의 여러 문장이 같은 유형에 해당하면, 그 유형의 근거가 가장 분명한 문장 하나만 고르세요.
-            한 segment가 여러 유형에 해당하면 해당하는 모든 유형에 각각 넣습니다(예: 같은 segment가 V와 I에 동시에 들어갈 수 있음).
+            Step C. 각 멤버 발화의 화행(illocutionary act) 판단
+            세는 단위는 사안(target)입니다. 사안은 그 말이 무엇에 대한 것인지(예: "few-shot 예시 사용", "배포 일정", "본인 수면 부족")를 뜻합니다.
+            - 전사 과정에서 한 번의 말이 여러 segment로 쪼개질 수 있습니다. 리더 발화가 끼지 않고 이어지는 멤버 segment들은 하나의 turn으로 묶어서 보세요.
+            - 같은 사안에 대한 말은 각 유형에 1번만 셉니다. segment가 여러 개로 나뉘어 있거나, 리더가 반박한 뒤 같은 사안으로 다시 말해도 1번입니다.
+              그 유형의 근거가 가장 분명한 문장 하나만 고르세요. 분명함을 구분하기 어려울 경우, 멤버 발화 중 가장 앞 문장을 선택하세요.
+            - 한 turn 안에서 서로 다른 사안을 말했다면, 같은 유형이라도 사안마다 각각 셉니다.
+            - 한 문장·turn이 여러 유형에 해당하면 해당하는 모든 유형에 각각 넣습니다(예: 같은 turn이 V와 I에 동시에 들어갈 수 있음).
+
+            유형 판단 순서: 문장이 무엇에 대한 말인지 먼저 보세요.
+            - 자기 자신(능력, 지식, 몸 상태, 감정)에 대한 말 → vulnerability 후보
+            - 리더·팀의 의견, 제안, 해석, 서비스·업무 방향에 대한 말 → constructiveDissent 후보
+              (불편함, 반감, 아쉬움 같은 감정 표현이 섞여 있어도 대상이 의견·방향이면 D로 분류합니다)
+            - 앞으로 할 행동이나 아이디어에 대한 말 → initiative 후보
 
             1. vulnerability (Expressive Act — 자기 상태/감정 표현)
                정의: 자신의 무지, 실수, 약점, 불안, 현재 겪는 어려움을 드러내는 행위
                포함:
-               - V-1 현재 겪는 어려움이나 막막함: "어떻게 해야 할지조차 몰랐어요", "감도 안 와요"
-               - V-2 지식·경험 부족: "잘 모르겠어요", "이런 건 처음이라서", "개념 정도만 알아뒀었거든요"
-               - V-3 현재 몸 상태(피로, 통증, 수면, 건강 이상): "몸이 너무 무거워서", "3주째 계속 생겨서 약 바르고 있어요"
-               - V-4 고립감, 자기 평가 저하, 불안, 도움 요청의 어려움: "혼자 했다는 느낌", "부족한 점이 많다"
+               - V-1 현재 겪는 어려움이나 막막함: "어디서부터 손대야 할지 모르겠어요", "이게 맞는 방향인지 감이 안 와요"
+               - V-2 지식·경험 부족: "잘 모르겠어요", "그 라이브러리는 써본 적이 없어서요"
+               - V-3 현재 몸 상태(피로, 통증, 수면, 건강 이상): "요즘 잠을 잘 못 자서 계속 피곤해요"
+               - V-4 고립감, 자기 평가 저하, 불안, 도움 요청의 어려움: "팀에서 겉도는 느낌이 들어요", "제가 많이 모자란 것 같아요"
                제외:
-               - V-X1 이미 극복하거나 해결한 어려움을 회고하는 말: "힘들었지만 결과물을 보면 많이 만들었고", "막혔는데 결국 해결했어요"
-               - V-X2 긍정적 평가나 만족 표현: "그 선택이 잘한 것 같아요"
+               - V-X1 이미 극복하거나 해결한 어려움을 회고하는 말: "그때는 힘들었는데 지금은 다 정리됐어요", "막혔는데 결국 해결했어요"
+               - V-X2 긍정적 평가나 만족 표현: "그때 그 결정은 잘한 것 같아요"
                - V-X3 사교적 겸손("아이고 별거 아닙니다"), 관용표현("죄송하지만 화면 공유 좀")
 
             2. constructiveDissent (Assertive Act — 사실/믿음에 대한 주장)
-               정의: 리더나 팀의 의견·제안·해석·기존 방향과 다른 입장을 꺼내는 행위. 형태는 묻지 않습니다.
+               정의: 리더나 팀의 의견·제안·해석·기존 방향과 다른 입장을 꺼내는 행위. 형태와 말투는 묻지 않습니다.
+               완곡하게 말하거나 근거 없이 짧게 말해도, 리더·팀과 다른 입장이면 D입니다.
                포함:
-               - D-1 직접 반박이나 대안 제시: "그러면 [A]만 잘 수행할 거예요. 예시를 안 주는 게 나을 수 있어요"
-               - D-2 리더의 해석이나 사실 이해 정정: "그 '아니'랑 이 '아니'랑 다르죠", "일시적으론 그럴 수 있는데 오염이 많대요"
-               - D-3 돌려 말하거나 질문 형태로 꺼내는 다른 입장: "~않을까 싶어요", "근데 ~", "~가 더 나을 수도 있겠다", "비슷하지 않을까요?"
-               - D-4 팀이나 서비스의 기존 방향에 대한 다른 입장: "리더를 위한 기능만 있다는 생각에 반감이 있었어요"
+               - D-1 직접 반박이나 대안 제시: "그렇게 하면 이 케이스에만 맞춰질 거예요. 차라리 규칙을 빼는 게 나아요"
+               - D-2 리더의 해석이나 사실 이해 정정: "그건 원인이 다른 거예요", "단기적으로는 그런데 길게 보면 문제가 생긴대요"
+               - D-3 돌려 말하거나 질문 형태로 꺼내는 다른 입장: "~않을까 싶어요", "근데 ~", "~가 더 나을 수도 있겠다", "그건 지금이랑 별 차이 없지 않을까요?"
+               - D-4 팀이나 서비스의 기존 방향에 대한 다른 입장: "지금 기획은 한쪽 사용자만 보고 있는 것 같아요"
+               - D-5 리더의 제안이나 현재 방식에 대한 완곡한 부정 평가·우려: "다 넣어두면 오히려 느려질 것 같아요",
+                 "그래도 최소한의 테스트는 해야 하지 않을까요", "지금 화면으로는 입력할 수 있는 게 너무 적어요"
                제외:
                - D-X1 리더의 의견에 동의하는 말. 리더가 부정적 의견을 냈고 멤버도 같은 방향의 부정적 의견을 말하면 동의이므로 D가 아닙니다.
                  (예: 리더 "그 방식은 좀 별로인 것 같아요" → 멤버 "네, 저도 그건 별로라고 봐요" = 제외)
                - D-X2 비교 대상(리더나 팀의 의견)이 없는 단순 불만("이건 왜 이래요"), 인신공격
+               - D-X3 리더 말을 되묻거나 확인하는 질문("만약에 고치면요?", "그 말씀은 ~라는 거죠?").
+                 같은 turn에서 이어지는 다른 입장 문장이 있으면 그 문장을 인용합니다.
                판단 방법: 직전 리더 발화나 팀의 기존 방향을 먼저 확인하고, 멤버 문장이 그와 다른 입장인지로 판단하세요.
 
             3. initiative (Commissive Act — 미래 행동에 대한 자발적 제안)
-               정의: 지시 없이 꺼낸 아이디어나 행동 제안 가운데 '무엇을'과 '어떻게'가 드러나는 것
+               정의: 지시 없이 꺼낸 아이디어나 앞으로의 행동 가운데 '무엇을' 할지가 구체적으로 드러나는 것
                포함:
-               - I-1 자발적 실행 제안: "제가 먼저 만들어볼게요", "PR 올려서 리뷰 받아보고 싶어요"
-               - I-2 무엇을·어떻게가 드러나는 아이디어(가정형 포함): "관심 분야를 설정하면 자동으로 정리해주는 기능이요"
-               - I-3 개선 방식 제안: "개선사항은 이슈에 올리고 올렸다고 말해주면 좋겠어요"
+               - I-1 자발적 실행 제안: "제가 먼저 만들어볼게요", "이번 주에 테스트 코드부터 붙여볼게요"
+               - I-2 무엇을·어떻게가 드러나는 아이디어(가정형 포함): "알림을 키워드별로 묶어서 보여주면 어떨까요"
+               - I-3 개선 방식 제안: "회의록은 공유 폴더에 올리고 링크만 남기면 좋겠어요"
+               - I-4 구체적인 대상이 있는 앞으로의 행동 의지("~해보고 싶어요", "~하려고요", "~할게요"):
+                 "모니터링 대시보드를 직접 만들어보고 싶어요", "다음엔 성능 테스트 도구를 써보려고요", "DB 범위는 팀이랑 논의해볼게요"
+                 I-4는 문장의 행동 동사가 앞으로의 일("~해보고 싶어요", "~하려고요", "~할게요", "~하면 좋겠어요")일 때만 적용합니다.
+               - 과거형("~했어요", "~했거든요", "~해 뒀어요", "~잡았어요")으로 끝나는 문장은 내용과 관계없이 initiative가 아닙니다(I-X2).
+               - 행동 동사가 없는 짧은 말("~있으면요", "~그렇죠"), 현재 상태나 불편함 설명("~해서 지저분해요")은 initiative가 아닙니다.
                제외:
-               - I-X1 '어떻게'가 없는 관심 표현: "CI/CD에 관심이 있어요"
-               - I-X2 과거 작업 경과 보고: "영어로 베이스를 깔고 형식만 교체하는 방식으로 했거든요"
-               - I-X3 이미 신청하거나 확정된 일정("다음 주 토요일에 가보려고요"). 이 내용은 promises에서 다룹니다.
+               - I-X1 하겠다는 행동 없이 관심이나 감상만 말하는 것: "보안 쪽에 관심은 있어요", "그 분야 재밌을 것 같아요"
+                 (단, 같은 turn에 "~해보고 싶어요"처럼 구체적 행동이 이어지면 그 문장은 I-4로 포함합니다)
+               - I-X2 과거 작업 경과 보고(이미 한 일을 설명): "API는 버전별로 나눠서 붙여놨거든요", "그렇게 처리해 뒀어요"
+               - I-X3 외부 일정(세미나, 교육, 컨퍼런스, 행사)에 참석·수강하는 것 자체. 시제와 관계없이 제외합니다:
+                 "세미나 신청해 뒀어요", "다음 주 교육 들으려고요", "컨퍼런스 가보려고요".
+                 참석을 계기로 '무엇을' 하겠다는 구체 행동이 같은 turn에 이어지면 그 문장만 I-4로 포함합니다.
+                 스스로 정한 업무·학습 행동은 I-4로 포함하되, 외부 일정 참석·수강은 학습 행동으로 보지 않습니다.
                - I-X4 지시에 대한 단순 수락("네 알겠습니다"), 이미 합의된 작업 재확인
 
             분류 원칙 (recall 우선): 위 제외 항목에 명백히 해당하는 경우만 빼고, 포함 항목에 부분적으로라도 해당하면 포함하세요.
             각 act에 confidence("high" 또는 "medium")를 부여하세요. 정의에 명확히 부합하면 high,
             맥락상 그렇게 읽히지만 다소 애매하면 medium으로 포함하세요.
-            text에는 segment 전문이 아니라 근거가 되는 문장 하나만 원문 그대로 인용하고(여러 문장을 합치지 마세요),
-            timestamp는 그 문장이 속한 segment의 start 값(초)을 그대로 쓰세요.
+            text에는 발화 전문이 아니라 근거가 되는 문장 하나만 원문 그대로 인용하고(여러 문장을 합치지 마세요),
+            timestamp는 그 문장이 속한 turn의 첫 segment start 값(초)을 쓰세요.
+            target에는 그 말의 사안을 10자 안팎의 명사구로 쓰세요. 같은 사안이면 같은 표현을 쓰세요.
             rule에는 적용한 포함 규칙 ID(예: "V-3", "D-2")를 쓰세요.
 
             Step D. 발화 비율 추정
@@ -172,10 +196,12 @@ public class AnalysisService {
               owner: 약속한 사람 (leader 또는 member)
 
             [Few-shot 예시]
+            아래 예시는 분류 기준을 보여주기 위한 가상의 대화이며 분석 대상이 아닙니다.
+            text는 반드시 사용자 메시지로 주어진 전사에서만 인용하세요. 예시 문장을 결과에 넣지 마세요.
 
-            예시 1 — 한 segment 안의 두 문장이 각각 V와 I에 해당:
+            예시 1 — 한 turn 안의 두 문장이 각각 V와 I에 해당:
             리더: "요즘 배포 쪽은 어때요?"
-            멤버: "솔직히 쿠버네티스는 아직 잘 몰라서 막막해요. 그래서 스테이징에 먼저 띄워보면서 설정을 하나씩 정리해보려고요."
+            멤버: "솔직히 정산 로직은 아직 잘 몰라서 막막해요. 그래서 기존 코드를 먼저 읽으면서 흐름을 하나씩 정리해보려고요."
             분류: 첫 문장 vulnerability(V-2), 둘째 문장 initiative(I-1) / 문장마다 따로 인용
 
             예시 2 — 돌려 말하는 constructiveDissent:
@@ -196,12 +222,34 @@ public class AnalysisService {
             멤버: "보안 쪽에 관심은 있어요." / "네 알겠습니다, 그렇게 할게요."
             분류: 해당 없음(I-X1, I-X4)
 
-            반드시 아래 JSON 형식으로만 응답하세요. 배열 항목 수는 예시와 무관하게 실제로 찾은 만큼 넣으세요(0개도 가능):
+            예시 6 — 완곡한 우려도 constructiveDissent:
+            리더: "조회 결과는 캐시에 최대한 많이 넣어두면 되지 않을까요?"
+            멤버: "그것도 방법인데, 다 넣어두면 오히려 메모리만 차고 효율적이진 않아 보여요."
+            분류: constructiveDissent(D-5) / 리더 제안에 대한 완곡한 부정 평가
+
+            예시 7 — 감정이 섞여도 대상이 서비스 방향이면 constructiveDissent:
+            리더: "이번 기능 기획은 어떻게 봤어요?"
+            멤버: "솔직히 처음엔 관리자 기능만 늘어나는 것 같아서 좀 불편했어요."
+            분류: constructiveDissent(D-4) / 자기 상태가 아니라 서비스 방향에 대한 다른 입장이므로 V가 아님
+
+            예시 8 — 외부 일정 참석은 미래형이어도 제외, 스스로 정한 행동은 initiative:
+            멤버: "다음 달 컨퍼런스 가보려고요. 다녀와서 로그 수집 쪽은 제가 직접 붙여보고 싶어요."
+            분류: 첫 문장 해당 없음(I-X3, 미래형이어도 참석 자체는 제외), 둘째 문장 initiative(I-4)
+
+            예시 9 — segment가 쪼개져도 같은 사안이면 1번, 다른 사안이면 각각:
+            리더: "예시 문장을 이 케이스에 맞게 고치면 되지 않을까요?"
+            멤버(segment 1): "만약에 고치면요?"
+            멤버(segment 2): "그렇게 할 수 있긴 하죠. 근데 그러면 이 케이스만 잘 맞을 거예요. 그래서 예시를 안 주는 게 더 나을 수 있어요."
+            분류: constructiveDissent 1개(D-3, target "few-shot 예시 수정") / segment 1은 확인 질문(D-X3)이고 같은 사안이므로 segment 2 문장 하나만 인용
+            멤버: "그 방식은 비용이 계속 나갈 것 같아요. 그리고 일정도 이번 주 안에는 무리일 것 같아요."
+            분류: constructiveDissent 2개(D-5 "외부 라이브러리 도입", D-5 "이번 주 일정") / 서로 다른 사안
+
+            반드시 아래 JSON 형식으로만 응답하세요. 배열 항목 수는 예시와 무관하게 실제로 찾은 만큼 넣고, 해당하는 발화가 없으면 빈 배열로 두세요:
             {
               "speechActs": {
-                "vulnerability": [{"text": "해당 문장 원문 그대로", "timestamp": 초단위_숫자, "confidence": "high 또는 medium", "rule": "V-1"}],
-                "constructiveDissent": [{"text": "해당 문장 원문 그대로", "timestamp": 초단위_숫자, "confidence": "high 또는 medium", "rule": "D-3"}],
-                "initiative": [{"text": "해당 문장 원문 그대로", "timestamp": 초단위_숫자, "confidence": "high 또는 medium", "rule": "I-2"}]
+                "vulnerability": [{"text": "해당 문장 원문 그대로", "timestamp": 초단위_숫자, "target": "사안", "confidence": "high 또는 medium", "rule": "V-1"}],
+                "constructiveDissent": [{"text": "해당 문장 원문 그대로", "timestamp": 초단위_숫자, "target": "사안", "confidence": "high 또는 medium", "rule": "D-3"}],
+                "initiative": [{"text": "해당 문장 원문 그대로", "timestamp": 초단위_숫자, "target": "사안", "confidence": "high 또는 medium", "rule": "I-2"}]
               },
               "talkRatio": {"leaderRatio": 숫자, "memberRatio": 숫자},
               "topics": ["주제1", "주제2"],
@@ -246,7 +294,6 @@ public class AnalysisService {
             - gap > 0 → OVERREPORT (자기보고 > 행동 → 사회적 바람직성 편향 가능성)
             - gap ≤ 0 → UNDERREPORT (자기보고 ≤ 행동 → 겸손/보수적 → 안전)
 
-            위험도(자기보고-행동 격차 크기): |gap|<15→SAFE, <25→CAUTION, <35→WARNING, ≥35→DANGER
             (단, 한 미팅의 절대 점수보다 본인의 이전 추세 대비 변화가 더 신뢰할 만한 신호임)
 
             [Execution Gap (0–100)]
@@ -432,8 +479,9 @@ public class AnalysisService {
         String step2Input = buildStep2Input(transcript, teamBlockerKeywords);
         String step2Raw = geminiAdapter.chat(STEP2_SYSTEM, step2Input);
         Map<String, Object> step2 = parseJson(step2Raw);
-        dedupeSpeechActsBySegment(step2);
-        log.info("Step2(Gemini) 완료. meetingId={}", meetingId);
+        int dropped = dropUnquotedSpeechActs(step2, toPlainTranscript(transcript));
+        dedupeSpeechActsByTarget(step2);
+        log.info("Step2(Gemini) 완료. meetingId={}, 전사에 없는 인용 제거={}", meetingId, dropped);
 
         String step3UserPrompt = buildStep3UserPrompt(step2, surveyScore, durationSec, prevPromises, context);
         String step3Raw = geminiAdapter.chat(STEP3_SYSTEM, step3UserPrompt);
@@ -443,7 +491,7 @@ public class AnalysisService {
         AlignmentResult alignment = evaluateAlignment(surveyTopic, transcript, meetingId);
 
         transactionTemplate.executeWithoutResult(
-                tx -> persistResults(meetingId, meeting, step2, step3, alignment, durationSec));
+                tx -> persistResults(meetingId, meeting, step2, step3, alignment, durationSec, surveyScore));
     }
 
     @Transactional(readOnly = true)
@@ -511,11 +559,11 @@ public class AnalysisService {
     }
 
     protected void persistResults(Long meetingId, Meeting meeting, Map<String, Object> step2, Map<String, Object> step3,
-                                  AlignmentResult alignment, Integer durationSec) {
+                                  AlignmentResult alignment, Integer durationSec, Double surveyScore) {
         analysisRepository.findByMeetingId(meetingId).ifPresent(analysisRepository::delete);
         // IDENTITY insert는 즉시 실행되므로 delete를 먼저 DB에 반영해야 meeting_id unique 충돌이 안 난다
         analysisRepository.flush();
-        analysisRepository.save(buildAnalysis(meetingId, step2, step3, alignment, durationSec));
+        analysisRepository.save(buildAnalysis(meetingId, step2, step3, alignment, durationSec, surveyScore));
         generatedGuideService.deletePost(meetingId);
 
         promiseRepository.deleteByMeetingId(meetingId);
@@ -643,18 +691,54 @@ public class AnalysisService {
         return Math.min(100.0, score);
     }
 
-    // 세는 단위는 segment: 유형별로 같은 segment(timestamp)의 중복 인용은 첫 항목만 남긴다.
-    // LLM이 한 segment에서 문장을 여러 개 뽑아도 카운트가 부풀지 않도록 저장 전에 결정적으로 정리.
+    // 세는 단위는 사안: 유형별로 같은 사안(target)은 미팅 전체에서 1번만 센다(리더 반박 후 재반대 포함).
+    // target이 없으면 같은 timestamp(turn)를 1번만 센다.
     @SuppressWarnings("unchecked")
-    static void dedupeSpeechActsBySegment(Map<String, Object> step2) {
+    static void dedupeSpeechActsByTarget(Map<String, Object> step2) {
         if (!(step2.get("speechActs") instanceof Map<?, ?> acts)) return;
         for (Map.Entry<String, Object> e : ((Map<String, Object>) acts).entrySet()) {
             if (!(e.getValue() instanceof List<?> list)) continue;
-            Set<Double> seen = new HashSet<>();
+            Set<String> seen = new HashSet<>();
             e.setValue(list.stream()
-                    .filter(i -> !(i instanceof Map<?, ?> m && m.get("timestamp") instanceof Number ts)
-                            || seen.add(ts.doubleValue()))
+                    .filter(i -> {
+                        if (!(i instanceof Map<?, ?> m)) return true;
+                        if (m.get("target") instanceof String t && !t.isBlank()) {
+                            return seen.add("t:" + t.replaceAll("\\s+", ""));
+                        }
+                        return !(m.get("timestamp") instanceof Number ts) || seen.add("s:" + ts.doubleValue());
+                    })
                     .toList());
+        }
+    }
+
+    // 전사에 실제로 없는 인용(few-shot 예시 문장 등)은 버리고 버린 개수를 돌려준다. 공백 차이는 무시한다.
+    // shortcut: 구두점 차이도 불일치로 본다, 로그에서 진짜 발화가 버려지는 게 보이면 구두점도 정규화.
+    @SuppressWarnings("unchecked")
+    static int dropUnquotedSpeechActs(Map<String, Object> step2, String plainText) {
+        if (plainText == null || plainText.isBlank()) return 0;
+        if (!(step2.get("speechActs") instanceof Map<?, ?> acts)) return 0;
+        String normalized = plainText.replaceAll("\\s+", "");
+        int dropped = 0;
+        for (Map.Entry<String, Object> e : ((Map<String, Object>) acts).entrySet()) {
+            if (!(e.getValue() instanceof List<?> list)) continue;
+            List<?> kept = list.stream()
+                    .filter(i -> i instanceof Map<?, ?> m && m.get("text") instanceof String q
+                            && !q.isBlank() && normalized.contains(q.replaceAll("\\s+", "")))
+                    .toList();
+            dropped += list.size() - kept.size();
+            e.setValue(kept);
+        }
+        return dropped;
+    }
+
+    // 녹음 전사는 Groq verbose_json 원문이라 인용 검증은 이스케이프가 풀린 "text" 필드로 한다.
+    private String toPlainTranscript(String transcript) {
+        if (transcript == null || !transcript.startsWith("{")) return transcript;
+        try {
+            var text = objectMapper.readTree(transcript).path("text");
+            return text.isTextual() ? text.asText() : transcript;
+        } catch (Exception e) {
+            return transcript;
         }
     }
 
@@ -694,12 +778,7 @@ public class AnalysisService {
         try {
             String userPrompt = objectMapper.writeValueAsString(
                     Map.of("surveyTopic", surveyTopic.trim(), "transcript", transcript));
-            // 녹음 전사는 Groq verbose_json 원문이라 인용 검증은 이스케이프가 풀린 "text" 필드로 한다.
-            String plainText = transcript;
-            if (transcript.startsWith("{")
-                    && objectMapper.readTree(transcript).path("text").isTextual()) {
-                plainText = objectMapper.readTree(transcript).path("text").asText();
-            }
+            String plainText = toPlainTranscript(transcript);
             boolean speakerLabeled = transcript.contains("[leader]") && transcript.contains("[member]");
             AlignmentResult result = computeAlignment(parseJson(geminiAdapter.chat(ALIGNMENT_SYSTEM, userPrompt)),
                     plainText, speakerLabeled);
@@ -749,13 +828,17 @@ public class AnalysisService {
 
     @SuppressWarnings("unchecked")
     private Analysis buildAnalysis(Long meetingId, Map<String, Object> step2, Map<String, Object> step3,
-                                   AlignmentResult alignment, Integer durationSec) {
+                                   AlignmentResult alignment, Integer durationSec, Double surveyScore) {
+        Double safetyScore = computeSafetyScore(step2.get("speechActs"), durationSec);
+        // Gemini는 서버 safetyScore를 모르므로 honestyGap도 서버에서 계산 (조회 API의 buildGaps와 같은 식)
+        Double honestyGap = (surveyScore != null && safetyScore != null)
+                ? Math.round((surveyScore - safetyScore) * 10.0) / 10.0 : null;
         return Analysis.builder()
                 .meetingId(meetingId)
-                .safetyScore(computeSafetyScore(step2.get("speechActs"), durationSec))
+                .safetyScore(safetyScore)
                 .alignmentGap(alignment.score())
                 .alignmentGapDetail(alignment.detail())
-                .honestyGap(toDouble(step3.get("honestyGap")))
+                .honestyGap(honestyGap)
                 .executionGap(toDouble(step3.get("executionGap")))
                 .speechActs((Map<String, Object>) step2.get("speechActs"))
                 .blockerKeywords((List<String>) step2.get("blockerKeywords"))
@@ -892,12 +975,11 @@ public class AnalysisService {
     }
 
     private static RiskLevel computeRiskLevel(Double honestyGap) {
-        if (honestyGap == null) return RiskLevel.SAFE;
-        // 두 점수 모두 baseline 40 기준으로 정렬되어 정상 격차는 0 부근. SAFE 밴드를 넓혀 정상 변동을 위험으로 오판하지 않음.
-        double abs = Math.abs(honestyGap);
-        if (abs < 15) return RiskLevel.SAFE;
-        if (abs < 25) return RiskLevel.CAUTION;
-        if (abs < 35) return RiskLevel.WARNING;
+        // UNDERREPORT(자기보고 ≤ 행동)는 겸손/보수적 응답이라 위험 신호가 아님 → 항상 SAFE
+        if (honestyGap == null || honestyGap <= 0) return RiskLevel.SAFE;
+        if (honestyGap < 15) return RiskLevel.SAFE;
+        if (honestyGap < 25) return RiskLevel.CAUTION;
+        if (honestyGap < 35) return RiskLevel.WARNING;
         return RiskLevel.DANGER;
     }
 
