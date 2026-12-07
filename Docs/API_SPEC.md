@@ -342,7 +342,7 @@ Authorization: Bearer <token>
 
 ### 2.5 내 기준 음성 특징 조회·삭제
 
-미팅 중 등록한 기준 음성의 특징만 저장하며 녹음 원본은 이 API의 저장 대상이 아니다. 저장에 동의하지 않은 기준 발화는 조회되지 않는다.
+미팅 중 등록한 기준 음성의 특징만 저장하며 녹음 원본은 이 API의 저장 대상이 아니다. 저장에 동의하지 않은 기준 발화는 조회되지 않는다. 특징 버전 2는 32개 멜 대역의 평균과 분산을 사용하며, 이전 버전 프로필은 미등록으로 취급해 기준 발화를 다시 등록한다.
 
 ```
 GET /api/v1/users/me/voice-profile
@@ -1079,6 +1079,8 @@ Response `200` — `data: null`. 메모리 내 발화 비율 세션과 스트림
 | FORBIDDEN | 403 | 해당 미팅의 리더가 아님 (미팅별 API) |
 | INVALID_INPUT | 400 | 미팅 상태가 `CREATED`가 아님, 선택값 누락, 저장된 프로필 없는 `REUSE`, 이미 세션이 존재함, 등록 대상이 아닌 사람의 기준 발화 등록 |
 | ANALYSIS_FAILED | 500 | 기준 발화에서 충분한 음성 특징을 추출하지 못함 |
+
+DB 변경: 기존 `user_voice_profiles` 테이블에 `spectral_variance` 컬럼을 추가한다 (`BE/db/migrations/2026-12-08_user_voice_profile_variance.sql`).
 
 ---
 
@@ -2552,4 +2554,4 @@ trendDelta = thisMonth.avg - avg(prior3MonthMeans)
 | 2026-11-23 | v4.4 | 1.2 refreshToken 만료 14일 → 12시간. 1.3 갱신 응답을 실코드 기준 `accessToken`만으로 정정. 인증 실패 시 403(본문 없음) → 401 `UNAUTHORIZED`. FE 토큰 저장소 localStorage → sessionStorage. |
 | 2026-11-23 | v4.5 | **3.2c절 신규**: `POST /teams/{teamId}/invite-code` 초대 코드 재발급 (해당 팀 리더 전용, 기존 코드 즉시 무효). |
 | 2026-11-23 | v4.6 | **2.4절 신규**: 프로필 이미지 업로드·삭제·조회 (`/users/me/profile-image`, `/users/{userId}/profile-image`). DB: `user_profile_images` 테이블 추가 (`BE/db/migrations/2026-11-23_user_profile_images.sql`). |
-| 2026-12-08 | v4.7 | **2.5·7.0절 신규**: 사용자 기준 음성 특징 조회·삭제, 미팅별 등록 상태 조회, 재사용·재등록 선택을 받는 발화 비율 세션 시작·종료 및 기준 발화 등록 흐름 명세. DB: `user_voice_profiles` 테이블 (`BE/db/migrations/2026-12-01_user_voice_profiles.sql`). |
+| 2026-12-08 | v4.7 | **2.5·7.0절 신규**: 사용자 기준 음성 특징 조회·삭제, 미팅별 등록 상태 조회, 재사용·재등록 선택을 받는 발화 비율 세션 시작·종료 및 기준 발화 등록 흐름 명세. 기준 음성 특징 버전 2는 32개 멜 대역의 평균·분산을 사용하고 이전 버전은 재등록한다. DB: `user_voice_profiles` 테이블 및 `spectral_variance` 컬럼 추가 (`BE/db/migrations/2026-12-01_user_voice_profiles.sql`, `BE/db/migrations/2026-12-08_user_voice_profile_variance.sql`). |

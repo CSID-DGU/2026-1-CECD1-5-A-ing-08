@@ -5,13 +5,15 @@ import type { TalkRatioEvent } from '@/types/talkRatio';
 interface Props {
   ratio: TalkRatioEvent | null;
   isRecording?: boolean;
+  elapsedSeconds: number;
 }
 
-export default function IotPanel({ ratio, isRecording }: Props) {
+export default function IotPanel({ ratio, isRecording, elapsedSeconds }: Props) {
   const { connected, connect, send, disconnect } = useArduinoSerial();
 
   const leaderRatio = ratio?.hasData ? ratio.leaderRatio : 0;
   const recentReady = !!ratio && ratio.recentClassifiedMs >= 30_000;
+  const warningReady = elapsedSeconds >= 30;
 
   useEffect(() => {
     if (!ratio || !isRecording || !recentReady) return;
@@ -26,7 +28,7 @@ export default function IotPanel({ ratio, isRecording }: Props) {
         <div
           className={`w-3 h-3 rounded-full flex-shrink-0 ${
             isRecording
-              ? leaderRatio >= 70 ? 'bg-red-500 animate-pulse' : 'bg-green-500'
+              ? warningReady && leaderRatio >= 70 ? 'bg-red-500 animate-pulse' : 'bg-green-500'
               : 'bg-gray-300'
           }`}
         />
@@ -40,13 +42,13 @@ export default function IotPanel({ ratio, isRecording }: Props) {
       <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-1000 ${
-            leaderRatio >= 70 ? 'bg-red-400' : 'bg-teal-400'
+            warningReady && leaderRatio >= 70 ? 'bg-red-400' : 'bg-teal-400'
           }`}
           style={{ width: `${leaderRatio}%` }}
         />
       </div>
 
-      {recentReady && ratio!.recentLeaderRatio >= 70 && isRecording && (
+      {warningReady && recentReady && ratio!.recentLeaderRatio >= 70 && isRecording && (
         <p className="text-xs text-red-500">최근 2분간 리더 발화 비율이 70% 이상입니다.</p>
       )}
       <button

@@ -282,6 +282,7 @@ export default function MeetingDetailPage() {
                 calibrationState={recorder.calibrationState}
                 error={recorder.captureError}
                 connected={ratioConnected}
+                elapsedSeconds={recorder.elapsed}
                 onStartCalibration={recorder.startCalibration}
               />
               <span className="text-sm font-medium text-brand">🎙 녹음 중입니다</span>
@@ -300,7 +301,7 @@ export default function MeetingDetailPage() {
             onTogglePromise={checklist.togglePromise}
           />
           <MeetingNotes meetingId={meetingId!} />
-          <IotPanel ratio={ratio} isRecording={localStatus === 'recording'} />
+          <IotPanel ratio={ratio} isRecording={localStatus === 'recording'} elapsedSeconds={recorder.elapsed} />
         </div>
 
         <StartMeetingModal isOpen={showStart} meetingId={Number(meetingId)} onClose={() => setShowStart(false)} onStart={handleStartRecording} />

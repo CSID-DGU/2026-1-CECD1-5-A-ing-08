@@ -24,6 +24,7 @@ CREATE TABLE public.users (
 CREATE TABLE public.user_voice_profiles (
     user_id         BIGINT PRIMARY KEY REFERENCES public.users (id) ON DELETE CASCADE,
     spectral_shape  TEXT NOT NULL,
+    spectral_variance TEXT,
     log_pitch       DOUBLE PRECISION,
     speech_ms       BIGINT NOT NULL,
     feature_version INTEGER NOT NULL,

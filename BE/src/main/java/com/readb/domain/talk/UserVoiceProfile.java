@@ -14,7 +14,7 @@ import java.util.Arrays;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class UserVoiceProfile {
-    public static final int FEATURE_VERSION = 1;
+    public static final int FEATURE_VERSION = 2;
 
     @Id
     @Column(name = "user_id")
@@ -22,6 +22,9 @@ public class UserVoiceProfile {
 
     @Column(name = "spectral_shape", nullable = false, columnDefinition = "text")
     private String spectralShape;
+
+    @Column(name = "spectral_variance", columnDefinition = "text")
+    private String spectralVariance;
 
     @Column(name = "log_pitch")
     private Double logPitch;
@@ -42,21 +45,27 @@ public class UserVoiceProfile {
     }
 
     public void replace(SpeakerProfile profile) {
-        spectralShape = Arrays.toString(profile.spectralShape());
-        logPitch = Double.isFinite(profile.logPitch()) ? profile.logPitch() : null;
+        spectralShape = Arrays.toString(profile.mean());
+        spectralVariance = Arrays.toString(profile.variance());
+        logPitch = null;
         speechMs = profile.speechMs();
         featureVersion = FEATURE_VERSION;
     }
 
     public boolean isUsable() {
-        return featureVersion == FEATURE_VERSION;
+        return featureVersion == FEATURE_VERSION && spectralVariance != null;
     }
 
     public SpeakerProfile toSpeakerProfile() {
-        String[] parts = spectralShape.substring(1, spectralShape.length() - 1).split(", ");
-        if (parts.length != 20) throw new IllegalStateException("Invalid voice feature length");
-        double[] shape = new double[parts.length];
-        for (int i = 0; i < parts.length; i++) shape[i] = Double.parseDouble(parts[i]);
-        return new SpeakerProfile(shape, logPitch == null ? Double.NaN : logPitch, speechMs);
+        if (!isUsable()) throw new IllegalStateException("Voice profile requires re-registration");
+        return new SpeakerProfile(parseBands(spectralShape), parseBands(spectralVariance), speechMs);
+    }
+
+    private static double[] parseBands(String stored) {
+        String[] parts = stored.substring(1, stored.length() - 1).split(", ");
+        if (parts.length != 32) throw new IllegalStateException("Invalid voice feature length");
+        double[] values = new double[parts.length];
+        for (int i = 0; i < parts.length; i++) values[i] = Double.parseDouble(parts[i]);
+        return values;
     }
 }

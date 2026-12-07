@@ -37,6 +37,12 @@ class TalkRatioServiceTest {
         return Meeting.builder().id(1L).leaderId(10L).memberId(20L).build();
     }
 
+    private SpeakerProfile profile(double pitch) {
+        double[] mean = new double[32];
+        java.util.Arrays.fill(mean, pitch);
+        return new SpeakerProfile(mean, new double[32], 5000);
+    }
+
     private void startRecording(boolean save) {
         service.startSession(meeting(), new StartTalkRatioRequest(
                 StartTalkRatioRequest.Mode.RECORD, StartTalkRatioRequest.Mode.RECORD, save));
@@ -45,7 +51,7 @@ class TalkRatioServiceTest {
     @Test
     void calibrateLeader_storesLeaderProfile() throws IOException {
         byte[] pcm = new byte[1600];
-        SpeakerProfile profile = new SpeakerProfile(new double[20], Math.log(180), 5000);
+        SpeakerProfile profile = profile(Math.log(180));
         when(audioAnalyzer.toPcm(mockFile)).thenReturn(pcm);
         when(audioAnalyzer.extractProfile(pcm)).thenReturn(profile);
 
@@ -58,7 +64,7 @@ class TalkRatioServiceTest {
     @Test
     void calibrateMember_storesMemberProfile() throws IOException {
         byte[] pcm = new byte[1600];
-        SpeakerProfile profile = new SpeakerProfile(new double[20], Math.log(320), 5000);
+        SpeakerProfile profile = profile(Math.log(320));
         when(audioAnalyzer.toPcm(mockFile)).thenReturn(pcm);
         when(audioAnalyzer.extractProfile(pcm)).thenReturn(profile);
 
@@ -76,8 +82,8 @@ class TalkRatioServiceTest {
 
     @Test
     void processChunk_calibrated_pushesRatio() throws IOException {
-        SpeakerProfile leaderProfile = new SpeakerProfile(new double[20], Math.log(180), 5000);
-        SpeakerProfile memberProfile = new SpeakerProfile(new double[20], Math.log(320), 5000);
+        SpeakerProfile leaderProfile = profile(Math.log(180));
+        SpeakerProfile memberProfile = profile(Math.log(320));
         byte[] calibPcm = new byte[1600];
         when(audioAnalyzer.toPcm(mockFile)).thenReturn(calibPcm);
         when(audioAnalyzer.extractProfile(calibPcm)).thenReturn(leaderProfile, memberProfile);
@@ -100,7 +106,7 @@ class TalkRatioServiceTest {
     @Test
     void unclassifiedSpeechDoesNotIncreaseLeaderRatio() throws IOException {
         byte[] pcm = new byte[1600];
-        SpeakerProfile profile = new SpeakerProfile(new double[20], Math.log(180), 5000);
+        SpeakerProfile profile = profile(Math.log(180));
         when(audioAnalyzer.toPcm(mockFile)).thenReturn(pcm);
         when(audioAnalyzer.extractProfile(pcm)).thenReturn(profile);
         startRecording(false);
@@ -117,7 +123,7 @@ class TalkRatioServiceTest {
 
     @Test
     void reuseLeaderOnlyRecordsMember() {
-        SpeakerProfile profile = new SpeakerProfile(new double[20], Math.log(180), 5000);
+        SpeakerProfile profile = profile(Math.log(180));
         when(voiceProfileRepository.findById(10L)).thenReturn(Optional.of(new UserVoiceProfile(10L, profile)));
 
         var result = service.startSession(meeting(), new StartTalkRatioRequest(
@@ -125,14 +131,15 @@ class TalkRatioServiceTest {
 
         assertThat(result.recordLeader()).isFalse();
         assertThat(result.recordMember()).isTrue();
-        assertThat(service.getSession(1L).getLeaderProfile().spectralShape()).containsExactly(profile.spectralShape());
+        assertThat(service.getSession(1L).getLeaderProfile().mean()).containsExactly(profile.mean());
+        assertThat(service.getSession(1L).getLeaderProfile().variance()).containsExactly(profile.variance());
     }
 
     @Test
     void recordingWithoutSaveConsentDoesNotPersist() throws IOException {
         byte[] pcm = new byte[1600];
         when(audioAnalyzer.toPcm(mockFile)).thenReturn(pcm);
-        when(audioAnalyzer.extractProfile(pcm)).thenReturn(new SpeakerProfile(new double[20], 5.0, 5000));
+        when(audioAnalyzer.extractProfile(pcm)).thenReturn(profile(5.0));
         startRecording(false);
 
         service.calibrateLeader(meeting(), mockFile);
@@ -144,7 +151,7 @@ class TalkRatioServiceTest {
     void recordingWithSaveConsentPersistsForMeetingParticipant() throws IOException {
         byte[] pcm = new byte[1600];
         when(audioAnalyzer.toPcm(mockFile)).thenReturn(pcm);
-        when(audioAnalyzer.extractProfile(pcm)).thenReturn(new SpeakerProfile(new double[20], 5.0, 5000));
+        when(audioAnalyzer.extractProfile(pcm)).thenReturn(profile(5.0));
         startRecording(true);
 
         service.calibrateMember(meeting(), mockFile);
