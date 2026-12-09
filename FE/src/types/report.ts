@@ -36,7 +36,8 @@ export interface HonestyGap {
 }
 
 export interface ExecutionGap {
-  score: number;
+  /** 직전 미팅 약속이 없으면 null */
+  score: number | null;
   totalPromises: number;
   fulfilled: number;
   missed: number;

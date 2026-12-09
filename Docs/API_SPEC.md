@@ -1343,7 +1343,7 @@ Authorization: Bearer <token> (LEADER)
         "riskLevel": "DANGER"
       },
       "executionGap": {
-        "score": 40,
+        "score": 33,
         "totalPromises": 3,
         "fulfilled": 1,
         "missed": 2
@@ -2557,3 +2557,4 @@ trendDelta = thisMonth.avg - avg(prior3MonthMeans)
 | 2026-11-25 | v4.7 | Honesty Gap riskLevel 구간을 실코드 기준으로 정정 (0 이하·1~14 SAFE / 15~24 CAUTION / 25~34 WARNING / 35+ DANGER, UNDERREPORT는 항상 SAFE). `analyses.honesty_gap`을 Gemini 값 대신 서버에서 `surveyScore − safetyScore`로 저장 (`BE/db/migrations/2026-11-25_recompute_honesty_gap.sql`). |
 | 2026-11-25 | v4.8 | `speechActs` 카운트 기준을 segment → 사안(target)으로 변경: 쪼개진 segment·반복 반박은 같은 사안이면 1회, 한 발화 안의 서로 다른 사안은 각각 1회. 리더 말을 되묻는 확인 질문은 D 제외. 응답 형식 변경 없음 (`target`은 내부 저장값에만 추가). |
 | 2026-12-08 | v4.9 | **2.5·7.0절 신규**: 사용자 기준 음성 특징 조회·삭제, 미팅별 등록 상태 조회, 재사용·재등록 선택을 받는 발화 비율 세션 시작·종료 및 기준 발화 등록 흐름 명세. 기준 음성 특징 버전 2는 32개 멜 대역의 평균·분산을 사용하고 이전 버전은 재등록한다. DB: `user_voice_profiles` 테이블 및 `spectral_variance` 컬럼 추가 (`BE/db/migrations/2026-12-01_user_voice_profiles.sql`, `BE/db/migrations/2026-12-08_user_voice_profile_variance.sql`). |
+| 2026-12-09 | v4.10 | `gaps.executionGap`을 서버에서 계산 (Gemini 값은 항상 null이었음): 직전 미팅 약속 기준 `fulfilled` = DONE, `missed` = DONE이 아닌 약속 전부 (totalPromises − fulfilled), `score` = round(fulfilled / totalPromises × 100), 직전 약속이 없으면 `score` null. **팀 논의 필요**: 미이행 기준(기한 경과 vs 다음 미팅 시점 미완료). 응답 형식 변경 없음. |

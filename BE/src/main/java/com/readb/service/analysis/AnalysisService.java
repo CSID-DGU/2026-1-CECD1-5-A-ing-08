@@ -882,7 +882,6 @@ public class AnalysisService {
                 .alignmentGap(alignment.score())
                 .alignmentGapDetail(alignment.detail())
                 .honestyGap(honestyGap)
-                .executionGap(toDouble(step3.get("executionGap")))
                 .speechActs((Map<String, Object>) step2.get("speechActs"))
                 .blockerKeywords((List<String>) step2.get("blockerKeywords"))
                 .feedbacks((List<Map<String, Object>>) step3.get("feedbacks"))
@@ -1096,21 +1095,24 @@ public class AnalysisService {
                 dir != null ? dir.name() : null, risk != null ? risk.name() : null);
 
         // executionGap — 이전 미팅 promise 집계
-        ExecutionGapDetail executionGap = buildExecutionGapDetail(a.getExecutionGap(), meeting);
+        ExecutionGapDetail executionGap = buildExecutionGapDetail(meeting);
 
         return new GapsResponse(alignmentGap, honestyGap, executionGap);
     }
 
-    private ExecutionGapDetail buildExecutionGapDetail(Double score, Meeting meeting) {
+    // score·counts는 Gemini 값(analyses.execution_gap, 항상 null) 대신 서버에서 계산한다.
+    // 직전 미팅 약속 중 이번 미팅 시점까지 DONE이 아니면 미이행.
+    // TODO(팀 논의): 미이행 기준(다음 미팅 시점 미완료 vs 기한 경과)을 팀원과 합의 필요. deadline은 현재 저장되지 않음.
+    private ExecutionGapDetail buildExecutionGapDetail(Meeting meeting) {
         java.util.Optional<Meeting> prev = meetingRepository
                 .findTopByLeaderIdAndMemberIdAndIdLessThanOrderByCreatedAtDesc(
                         meeting.getLeaderId(), meeting.getMemberId(), meeting.getId());
-        if (prev.isEmpty()) return new ExecutionGapDetail(score, 0, 0, 0);
-        List<Promise> prevPromises = promiseRepository.findByMeetingId(prev.get().getId());
+        List<Promise> prevPromises = prev.isEmpty() ? List.of()
+                : promiseRepository.findByMeetingId(prev.get().getId());
         int total = prevPromises.size();
+        if (total == 0) return new ExecutionGapDetail(null, 0, 0, 0);
         int fulfilled = (int) prevPromises.stream().filter(p -> p.getStatus() == PromiseStatus.DONE).count();
-        int missed = (int) prevPromises.stream().filter(p -> p.getStatus() == PromiseStatus.MISSED).count();
-        return new ExecutionGapDetail(score, total, fulfilled, missed);
+        return new ExecutionGapDetail((double) Math.round(fulfilled * 100.0 / total), total, fulfilled, total - fulfilled);
     }
 
     @SuppressWarnings("unchecked")
@@ -1724,7 +1726,7 @@ public class AnalysisService {
                 prompt.append("Honesty Gap: ").append(gaps.honestyGap().direction())
                         .append(", 크기: ").append(gaps.honestyGap().gap())
                         .append(" (").append(gaps.honestyGap().riskLevel()).append(")\n");
-            if (gaps.executionGap() != null)
+            if (gaps.executionGap() != null && gaps.executionGap().score() != null)
                 prompt.append("Execution Gap 점수: ").append(gaps.executionGap().score())
                         .append(", 총 약속 ").append(gaps.executionGap().totalPromises())
                         .append("건 중 이행 ").append(gaps.executionGap().fulfilled()).append("건\n");
