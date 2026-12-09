@@ -6,6 +6,9 @@ import java.util.Deque;
 public class TalkSession {
     private SpeakerProfile leaderProfile;
     private SpeakerProfile memberProfile;
+    private boolean saveForFuture;
+    private boolean recordLeader;
+    private boolean recordMember;
     private long leaderMs = 0;
     private long memberMs = 0;
     private long unclassifiedMs = 0;
@@ -16,6 +19,14 @@ public class TalkSession {
     public void setMemberProfile(SpeakerProfile p) { this.memberProfile = p; }
     public SpeakerProfile getLeaderProfile() { return leaderProfile; }
     public SpeakerProfile getMemberProfile() { return memberProfile; }
+    public void configure(boolean saveForFuture, boolean recordLeader, boolean recordMember) {
+        this.saveForFuture = saveForFuture;
+        this.recordLeader = recordLeader;
+        this.recordMember = recordMember;
+    }
+    public boolean isSaveForFuture() { return saveForFuture; }
+    public boolean needsLeaderRecording() { return recordLeader && leaderProfile == null; }
+    public boolean needsMemberRecording() { return recordMember && memberProfile == null; }
 
     public synchronized void addSpeech(ClassifiedSpeech speech) {
         leaderMs += speech.leaderMs();

@@ -4,6 +4,8 @@ import apiClient from '@/api/client';
 export type CalibrationState = 'idle' | 'leader' | 'leader-recording' | 'leader-uploading'
   | 'member' | 'member-recording' | 'member-uploading' | 'done' | 'error';
 
+export interface RegistrationPlan { recordLeader: boolean; recordMember: boolean }
+
 const CALIBRATION_SECONDS = 5;
 
 function wavBlob(samples: number[], sampleRate: number): Blob {
@@ -52,6 +54,7 @@ export function useChunkedRecorder(meetingId: number) {
   const segmentRef = useRef(0);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const failedRef = useRef(false);
+  const registrationPlanRef = useRef<RegistrationPlan>({ recordLeader: true, recordMember: true });
 
   const enqueueChunk = useCallback((blob: Blob, sequence: number) => {
     if (failedRef.current) return;
@@ -104,7 +107,7 @@ export function useChunkedRecorder(meetingId: number) {
     try {
       await apiClient.post(`/api/v1/meetings/${meetingId}/calibrate/${role}`, form, { signal: controller.signal });
       if (runId !== runIdRef.current) return;
-      const next: CalibrationState = role === 'leader' ? 'member' : 'done';
+      const next: CalibrationState = role === 'leader' && registrationPlanRef.current.recordMember ? 'member' : 'done';
       samplesRef.current = [];
       segmentRef.current = 0;
       calibrationStateRef.current = next;
@@ -119,7 +122,8 @@ export function useChunkedRecorder(meetingId: number) {
     }
   }, [meetingId]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (plan: RegistrationPlan) => {
+    registrationPlanRef.current = plan;
     runIdRef.current++;
     setCaptureError(null);
     setElapsed(0);
@@ -174,8 +178,9 @@ export function useChunkedRecorder(meetingId: number) {
       recorderRef.current = recorder;
       recorder.start(1000);
       setIsRecording(true);
-      calibrationStateRef.current = 'leader';
-      setCalibrationState('leader');
+      const initial: CalibrationState = plan.recordLeader ? 'leader' : plan.recordMember ? 'member' : 'done';
+      calibrationStateRef.current = initial;
+      setCalibrationState(initial);
       timerRef.current = setInterval(() => {
         setElapsed((time) => { elapsedRef.current = time + 1; return time + 1; });
       }, 1000);

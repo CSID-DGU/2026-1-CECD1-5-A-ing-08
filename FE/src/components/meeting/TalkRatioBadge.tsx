@@ -6,10 +6,11 @@ interface Props {
   calibrationState: CalibrationState;
   error: string | null;
   connected: boolean;
+  elapsedSeconds: number;
   onStartCalibration: () => void;
 }
 
-export default function TalkRatioBadge({ ratio, calibrationState, error, connected, onStartCalibration }: Props) {
+export default function TalkRatioBadge({ ratio, calibrationState, error, connected, elapsedSeconds, onStartCalibration }: Props) {
   if (calibrationState === 'error') {
     return <div className="text-sm text-red-600">{error ?? '실시간 측정에 실패했습니다.'}</div>;
   }
@@ -42,7 +43,8 @@ export default function TalkRatioBadge({ ratio, calibrationState, error, connect
   if (!connected) return <div className="text-sm text-amber-600">발화 비율 연결 중...</div>;
   if (!ratio?.hasData) return <div className="text-sm text-slate-500">발화 비율 측정 중...</div>;
 
-  const isHigh = ratio.recentClassifiedMs >= 30_000 && ratio.recentLeaderRatio >= 70;
+  const warningReady = elapsedSeconds >= 30;
+  const isHigh = warningReady && ratio.recentClassifiedMs >= 30_000 && ratio.recentLeaderRatio >= 70;
   const cumulativeLeader = Math.max(0, Math.min(100, ratio.leaderRatio));
   const recentLeader = Math.max(0, Math.min(100, ratio.recentLeaderRatio));
   return (
@@ -58,7 +60,7 @@ export default function TalkRatioBadge({ ratio, calibrationState, error, connect
             <span>멤버 {ratio.memberRatio}%</span>
           </div>
           <div className="flex h-3 w-full overflow-hidden rounded-full bg-gray-100" role="img" aria-label={`누적 리더 ${ratio.leaderRatio}퍼센트, 멤버 ${ratio.memberRatio}퍼센트`}>
-            <div className={`h-full rounded-full transition-[width] duration-500 ${ratio.leaderRatio >= 70 ? 'bg-red-400' : 'bg-teal-400'}`} style={{ width: `${cumulativeLeader}%` }} />
+            <div className={`h-full rounded-full transition-[width] duration-500 ${warningReady && ratio.leaderRatio >= 70 ? 'bg-red-400' : 'bg-teal-400'}`} style={{ width: `${cumulativeLeader}%` }} />
           </div>
         </div>
         {ratio.recentClassifiedMs > 0 ? (

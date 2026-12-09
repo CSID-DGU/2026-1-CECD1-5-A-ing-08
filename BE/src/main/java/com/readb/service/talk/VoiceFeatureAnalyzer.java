@@ -7,14 +7,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Compares utterances by spectral shape and pitch, never by absolute loudness. */
+/** Compares utterances by pair-weighted spectral shape, never by absolute loudness. */
 final class VoiceFeatureAnalyzer {
     private static final int SAMPLE_RATE = 16000;
     private static final int ACTIVITY_SAMPLES = 800; // 50 ms
     private static final int FEATURE_SAMPLES = 400;  // 25 ms
     private static final int FEATURE_STEP = 160;     // 10 ms
     private static final int FFT_SIZE = 512;
-    private static final int BANDS = 20;
+    private static final int BANDS = 32;
     private static final double VAD_THRESHOLD = 0.01;
     private static final double[] MEL_CENTERS = melCenters();
 
@@ -30,6 +30,7 @@ final class VoiceFeatureAnalyzer {
     ClassifiedSpeech classifyChunk(byte[] pcm, SpeakerProfile leader, SpeakerProfile member) {
         short[] samples = decode(pcm);
         boolean[] active = activity(samples);
+        double[] weights = weights(leader, member);
         long leaderMs = 0, memberMs = 0, unclassifiedMs = 0;
         int start = -1, lastActive = -1;
         for (int frame = 0; frame <= active.length; frame++) {
@@ -44,11 +45,11 @@ final class VoiceFeatureAnalyzer {
                 } else {
                     SpeakerProfile candidate = features(samples, start * ACTIVITY_SAMPLES,
                             Math.min(samples.length, (lastActive + 1) * ACTIVITY_SAMPLES));
-                    double leaderDistance = distance(candidate, leader, member);
-                    double memberDistance = distance(candidate, member, leader);
+                    double leaderDistance = distance(candidate, leader, member, weights);
+                    double memberDistance = distance(candidate, member, leader, weights);
                     double confidence = Math.abs(leaderDistance - memberDistance)
                             / Math.max(0.01, leaderDistance + memberDistance);
-                    if (confidence < 0.12) unclassifiedMs += speechMs;
+                    if (confidence < 0.05) unclassifiedMs += speechMs;
                     else if (leaderDistance < memberDistance) leaderMs += speechMs;
                     else memberMs += speechMs;
                 }
@@ -87,8 +88,8 @@ final class VoiceFeatureAnalyzer {
     }
 
     private static SpeakerProfile features(short[] samples, int start, int end) {
-        double[] spectral = new double[BANDS];
-        List<Double> pitches = new ArrayList<>();
+        double[] mean = new double[BANDS];
+        List<double[]> frames = new ArrayList<>();
         int count = 0;
         for (int offset = start; offset + FEATURE_SAMPLES <= end; offset += FEATURE_STEP) {
             double[] signal = new double[FFT_SIZE];
@@ -101,6 +102,7 @@ final class VoiceFeatureAnalyzer {
             if (Math.sqrt(energy / FEATURE_SAMPLES) < VAD_THRESHOLD) continue;
             double[] power = powerSpectrum(signal);
             double total = Arrays.stream(power).sum() + 1e-12;
+            double[] bands = new double[BANDS];
             for (int band = 0; band < BANDS; band++) {
                 double value = 0;
                 for (int bin = 1; bin < power.length; bin++) {
@@ -108,46 +110,66 @@ final class VoiceFeatureAnalyzer {
                     value += power[bin] * triangle(hz, MEL_CENTERS[band],
                             MEL_CENTERS[band + 1], MEL_CENTERS[band + 2]);
                 }
-                spectral[band] += Math.log((value + 1e-9) / total);
+                bands[band] = Math.log((value + 1e-9) / total);
+                mean[band] += bands[band];
             }
-            double pitch = pitch(signal);
-            if (pitch > 0) pitches.add(Math.log(pitch));
+            frames.add(bands);
             count++;
         }
-        if (count == 0) return new SpeakerProfile(spectral, Double.NaN, 0);
-        for (int i = 0; i < spectral.length; i++) spectral[i] /= count;
-        pitches.sort(Double::compareTo);
-        double logPitch = pitches.isEmpty() ? Double.NaN : pitches.get(pitches.size() / 2);
-        boolean[] active = activity(Arrays.copyOfRange(samples, start, end));
-        return new SpeakerProfile(spectral, logPitch, activeDuration(active, 0, active.length));
-    }
-
-    private static double distance(SpeakerProfile candidate, SpeakerProfile reference, SpeakerProfile other) {
-        double[] c = candidate.spectralShape();
-        double[] r = reference.spectralShape();
-        double[] o = other.spectralShape();
-        double difference = 0, separation = 0;
-        for (int i = 0; i < c.length; i++) {
-            difference += Math.pow(c[i] - r[i], 2);
-            separation += Math.pow(r[i] - o[i], 2);
+        if (count == 0) return new SpeakerProfile(mean, new double[BANDS], 0);
+        for (int i = 0; i < BANDS; i++) mean[i] /= count;
+        double[] variance = new double[BANDS];
+        for (double[] frame : frames) {
+            for (int i = 0; i < BANDS; i++) {
+                double delta = frame[i] - mean[i];
+                variance[i] += delta * delta / count;
+            }
         }
-        double spectral = Math.sqrt(difference / c.length)
-                / Math.max(0.6, Math.sqrt(separation / c.length));
-        if (Double.isNaN(candidate.logPitch()) || Double.isNaN(reference.logPitch())
-                || Double.isNaN(other.logPitch())) return spectral;
-        double pitchSeparation = Math.abs(reference.logPitch() - other.logPitch());
-        double pitch = Math.abs(candidate.logPitch() - reference.logPitch())
-                / Math.max(0.12, pitchSeparation);
-        double pitchWeight = pitchSeparation >= 0.08 ? 0.45 : 0.15;
-        return (1 - pitchWeight) * spectral + pitchWeight * pitch;
+        boolean[] active = activity(Arrays.copyOfRange(samples, start, end));
+        return new SpeakerProfile(mean, variance, activeDuration(active, 0, active.length));
     }
 
-    private static double[] powerSpectrum(double[] signal) {
+    static double[] weights(SpeakerProfile leader, SpeakerProfile member) {
+        double[] a = leader.mean(), b = member.mean();
+        double[] av = leader.variance(), bv = member.variance();
+        double[] weights = new double[BANDS];
+        double sum = 0;
+        for (int i = 0; i < BANDS; i++) {
+            double difference = a[i] - b[i];
+            weights[i] = difference * difference / (av[i] + bv[i] + 0.25);
+            sum += weights[i];
+        }
+        double average = sum / BANDS;
+        sum = 0;
+        for (int i = 0; i < BANDS; i++) {
+            weights[i] = Math.max(0.25, Math.min(4.0, weights[i] / Math.max(average, 1e-9)));
+            sum += weights[i];
+        }
+        for (int i = 0; i < BANDS; i++) weights[i] *= BANDS / sum;
+        return weights;
+    }
+
+    private static double distance(SpeakerProfile candidate, SpeakerProfile reference, SpeakerProfile other, double[] weights) {
+        double[] c = candidate.mean();
+        double[] r = reference.mean();
+        double[] o = other.mean();
+        double difference = 0, separation = 0;
+        for (int i = 0; i < BANDS; i++) {
+            double delta = c[i] - r[i], between = r[i] - o[i];
+            difference += weights[i] * delta * delta;
+            separation += weights[i] * between * between;
+        }
+        return Math.sqrt(difference / BANDS)
+                / Math.max(0.6, Math.sqrt(separation / BANDS));
+    }
+
+    static double[] powerSpectrum(double[] signal) {
         double[] real = Arrays.copyOf(signal, FFT_SIZE);
         double[] imag = new double[FFT_SIZE];
         for (int i = 1, j = 0; i < FFT_SIZE; i++) {
             int bit = FFT_SIZE >> 1;
             for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+            j ^= bit;
             if (i < j) {
                 double temp = real[i]; real[i] = real[j]; real[j] = temp;
             }
@@ -172,25 +194,9 @@ final class VoiceFeatureAnalyzer {
         return power;
     }
 
-    private static double pitch(double[] signal) {
-        double best = 0;
-        int bestLag = 0;
-        for (int lag = 40; lag <= 320; lag++) {
-            double dot = 0, left = 0, right = 0;
-            for (int i = 0; i < FEATURE_SAMPLES - lag; i++) {
-                dot += signal[i] * signal[i + lag];
-                left += signal[i] * signal[i];
-                right += signal[i + lag] * signal[i + lag];
-            }
-            double correlation = dot / Math.sqrt(left * right + 1e-12);
-            if (correlation > best) { best = correlation; bestLag = lag; }
-        }
-        return best >= 0.68 ? (double) SAMPLE_RATE / bestLag : 0;
-    }
-
     private static double[] melCenters() {
         double[] centers = new double[BANDS + 2];
-        double maxMel = 2595 * Math.log10(1 + 4000.0 / 700);
+        double maxMel = 2595 * Math.log10(1 + 6500.0 / 700);
         for (int i = 0; i < centers.length; i++) {
             double mel = maxMel * i / (centers.length - 1);
             centers[i] = 700 * (Math.pow(10, mel / 2595) - 1);
