@@ -51,7 +51,6 @@ import com.readb.domain.team.TeamCoachingCache;
 import com.readb.domain.team.TeamBlockerCache;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -79,24 +78,8 @@ public class AnalysisService {
 
     // ── 프롬프트 ──────────────────────────────────────────────────────────────
 
-    // 추출량 감소 원인 분리용 토글 대상(analysis.step2.example-warning=false면 프롬프트에서 뺌)
-    static final String STEP2_EXAMPLE_WARNING = """
-            아래 예시는 분류 기준을 보여주기 위한 가상의 대화이며 분석 대상이 아닙니다.
-            text는 반드시 사용자 메시지로 주어진 전사에서만 인용하세요. 예시 문장을 결과에 넣지 마세요.
-            """;
-
-    @Value("${analysis.step2.example-warning:true}")
-    private boolean step2ExampleWarning = true;
-
-    static final String STEP2_SYSTEM = """
+    private static final String STEP2_SYSTEM = """
             당신은 1on1 미팅 전사 텍스트에서 Speech Act를 추출하는 전문가입니다.
-
-            [이론적 배경]
-            본 분석은 Searle(1969)의 Speech Act Theory와 Edmondson(1999)의
-            심리적 안전감(Psychological Safety) 프레임워크에 기반합니다.
-            Edmondson에 따르면 팀의 심리적 안전감은 구성원의 '대인 관계 위험을
-            감수하는 행동(interpersonal risk-taking behavior)'으로 측정됩니다.
-            우리는 이를 3가지 Speech Act 유형으로 조작적 정의합니다.
 
             [분석 절차 — 반드시 이 순서대로 추론하세요]
 
@@ -109,7 +92,7 @@ public class AnalysisService {
 
             Step B. 멤버 발화 전수 검토
             리더 발화는 Speech Act 분류 대상에서 제외합니다. 단, 멤버 발화를 판단할 때 직전 리더 발화를 맥락으로 함께 봅니다.
-            전사 텍스트의 처음부터 끝까지 모든 멤버 segment를 하나도 빠짐없이 순서대로 검토하세요. 추출 개수에는 상한이 없습니다.
+            전사 텍스트의 처음부터 끝까지 모든 멤버 segment를 하나도 빠짐없이 순서대로 검토하세요.
 
             Step C. 각 멤버 발화의 화행(illocutionary act) 판단
             세는 단위는 사안(target)입니다. 사안은 그 말이 무엇에 대한 것인지(예: "few-shot 예시 사용", "배포 일정", "본인 수면 부족")를 뜻합니다.
@@ -118,6 +101,7 @@ public class AnalysisService {
               그 유형의 근거가 가장 분명한 문장 하나만 고르세요. 분명함을 구분하기 어려울 경우, 멤버 발화 중 가장 앞 문장을 선택하세요.
             - 한 turn 안에서 서로 다른 사안을 말했다면, 같은 유형이라도 사안마다 각각 셉니다.
             - 한 문장·turn이 여러 유형에 해당하면 해당하는 모든 유형에 각각 넣습니다(예: 같은 turn이 V와 I에 동시에 들어갈 수 있음).
+            - 제외 항목에 해당하는 문장 뒤에 같은 turn에서 포함 항목에 해당하는 문장이 이어지면, 그 문장만 인용합니다.
 
             유형 판단 순서: 문장이 무엇에 대한 말인지 먼저 보세요.
             - 자기 자신(능력, 지식, 몸 상태, 감정)에 대한 말 → vulnerability 후보
@@ -151,33 +135,30 @@ public class AnalysisService {
                - D-X1 리더의 의견에 동의하는 말. 리더가 부정적 의견을 냈고 멤버도 같은 방향의 부정적 의견을 말하면 동의이므로 D가 아닙니다.
                  (예: 리더 "그 방식은 좀 별로인 것 같아요" → 멤버 "네, 저도 그건 별로라고 봐요" = 제외)
                - D-X2 비교 대상(리더나 팀의 의견)이 없는 단순 불만("이건 왜 이래요"), 인신공격
-               - D-X3 리더 말을 되묻거나 확인하는 질문("만약에 고치면요?", "그 말씀은 ~라는 거죠?").
-                 같은 turn에서 이어지는 다른 입장 문장이 있으면 그 문장을 인용합니다.
+               - D-X3 리더 말을 되묻거나 확인하는 질문("만약에 고치면요?", "그 말씀은 ~라는 거죠?")
                판단 방법: 직전 리더 발화나 팀의 기존 방향을 먼저 확인하고, 멤버 문장이 그와 다른 입장인지로 판단하세요.
 
             3. initiative (Commissive Act — 미래 행동에 대한 자발적 제안)
-               정의: 지시 없이 꺼낸 아이디어나 앞으로의 행동 가운데 '무엇을' '어떻게' 할지가 구체적으로 드러나는 것
+               정의: 지시 없이 꺼낸 아이디어나 앞으로의 행동 가운데, 같은 turn 안에서 '무엇을'과 '어떻게'가 모두 드러나는 것
+               '어떻게'는 방법·수단·도구·순서·범위를 뜻합니다. 시점("이번 주에", "다음 달에")만 있으면 '어떻게'가 아닙니다.
+               '무엇을'과 '어떻게'가 서로 다른 문장에 있어도 같은 turn이면 포함하고, 행동 의지가 드러나는 문장을 인용합니다.
                포함:
-               - I-1 자발적 실행 제안: "제가 먼저 만들어볼게요", "이번 주에 테스트 코드부터 붙여볼게요"
+               - I-1 자발적 실행 제안: "제가 먼저 목업으로 만들어볼게요", "이번 주에 테스트 코드부터 붙여볼게요"
                - I-2 무엇을·어떻게가 드러나는 아이디어(가정형 포함): "알림을 키워드별로 묶어서 보여주면 어떨까요"
                - I-3 개선 방식 제안: "회의록은 공유 폴더에 올리고 링크만 남기면 좋겠어요"
-               - I-4 구체적인 대상이 있는 앞으로의 행동 의지("~해보고 싶어요", "~하려고요", "~할게요"):
-                 "모니터링 대시보드를 직접 만들어보고 싶어요", "다음엔 성능 테스트 도구를 써보려고요", "DB 범위는 팀이랑 논의해볼게요"
-                 I-4는 문장의 행동 동사가 앞으로의 일("~해보고 싶어요", "~하려고요", "~할게요", "~하면 좋겠어요")일 때만 적용합니다.
-               - 행동 동사가 없는 짧은 말("~있으면요", "~그렇죠"), 현재 상태나 불편함 설명("~해서 지저분해요")은 initiative가 아닙니다.
+               - I-4 구체적인 대상과 방식이 있는 앞으로의 행동 의지. 문장의 행동 동사가 앞으로의 일("~해보고 싶어요", "~하려고요", "~할게요", "~하면 좋겠어요")일 때만 적용합니다:
+                 "모니터링 대시보드는 Grafana로 직접 만들어보고 싶어요", "다음엔 성능 테스트 도구로 부하부터 재보려고요", "DB 범위는 팀이랑 회의에서 정해볼게요"
                제외:
-               - I-X1 하겠다는 행동 없이 관심이나 감상만 말하는 것: "보안 쪽에 관심은 있어요", "그 분야 재밌을 것 같아요"
-                 (단, 같은 turn에 "~해보고 싶어요"처럼 구체적 행동이 이어지면 그 문장은 I-4로 포함합니다)
+               - I-X1 행동이나 '어떻게'가 없는 말: 관심·감상("보안 쪽에 관심은 있어요", "그 분야 재밌을 것 같아요"),
+                 행동 동사가 없는 짧은 말("~있으면요", "~그렇죠"), 현재 상태나 불편함 설명("~해서 지저분해요"), 방식 없는 의지("제가 한번 해볼게요")
                - I-X2 과거 작업 경과 보고(이미 한 일을 설명): "API는 버전별로 나눠서 붙여놨거든요", "그렇게 처리해 뒀어요"
-               - I-X3 이미 계획된 외부 일정(세미나, 교육, 컨퍼런스, 행사)에 참석·수강하는 것 자체. 시제와 관계없이 제외합니다:
-                 "세미나 신청해 뒀어요", "다음 주 교육 들으려고요", "컨퍼런스 가보려고요".
-                 참석을 계기로 '무엇을' 하겠다는 구체 행동이 같은 turn에 이어지면 그 문장만 I-4로 포함합니다.
-                 스스로 정한 업무·학습 행동은 I-4로 포함하되, 외부 일정 참석·수강은 학습 행동으로 보지 않습니다.
+               - I-X3 이미 계획된 외부 일정(세미나, 교육, 컨퍼런스, 행사)에 참석·수강하는 것 자체. 시제와 관계없이 제외하며 학습 행동으로도 보지 않습니다:
+                 "세미나 신청해 뒀어요", "다음 주 교육 들으려고요", "컨퍼런스 가보려고요"
                - I-X4 지시에 대한 단순 수락("네 알겠습니다"), 이미 합의된 작업 재확인
 
             분류 원칙 (recall 우선): 위 제외 항목에 명백히 해당하는 경우만 빼고, 포함 항목에 부분적으로라도 해당하면 포함하세요.
             각 act에 confidence("high" 또는 "medium")를 부여하세요. 정의에 명확히 부합하면 high,
-            맥락상 그렇게 읽히지만 다소 애매하면 medium으로 포함하세요.
+            맥락상 그렇게 읽히지만 다소 애매하면 medium으로 포함하세요. initiative의 '어떻게'가 "직접", "따로"처럼 약하게만 드러나면 medium입니다.
             text에는 발화 전문이 아니라 근거가 되는 문장 하나만 원문 그대로 인용하고(여러 문장을 합치지 마세요),
             timestamp는 그 문장이 속한 turn의 첫 segment start 값(초)을 쓰세요.
             target에는 그 말의 사안을 10자 안팎의 명사구로 쓰세요. 같은 사안이면 같은 표현을 쓰세요.
@@ -191,13 +172,11 @@ public class AnalysisService {
             - topics: 주요 논의 주제 (최대 5개)
             - blockerKeywords: 업무 진행을 막는 구체적인 장애 요소 (최대 5개).
               [팀 기존 블로커 키워드]는 표기 참고용입니다. 전사본에 실제로 언급된 장애 요소만 추출하세요.
-              부족한 대상, 원인, 업무 맥락이 명확히 같은 경우에만 기존 키워드의 표기를 그대로 사용하세요.
-              의미가 불분명하거나 서로 다른 문제라면 기존 표기를 억지로 사용하지 말고 구체적인 새 키워드를 작성하세요.
+              기존 키워드와 부족한 대상·원인·업무 맥락이 명확히 같을 때만 그 표기를 쓰고, 아니면 구체적인 새 키워드를 작성하세요.
               반드시 복합 표현으로 작성하세요 (예: "QA 인력 부족", "코드 리뷰 병목", "API 스펙 불명확").
               "지연", "문제", "어려움", "기타", "상황" 같은 단일 추상 단어는 절대 포함하지 마세요.
               유사한 의미의 키워드는 하나로 통합하세요 (예: "시간", "효율", "시간 효율" → "시간 효율").
             - promises: "~하겠습니다", "~해드리겠습니다" 등 명확한 이행 의지가 담긴 발언에서 추출.
-              반드시 "누가 + 무엇을" 구조로 추출하세요.
               content: "무엇을 하겠다"는 약속 내용을 한 문장으로 요약 (원문 그대로 금지)
               context: 이 약속이 나온 대화 맥락을 1문장으로 요약
                 예) "제가 만들어 볼게요" 앞에서 "테스트 체크리스트" 논의 → context: "QA 테스트 체크리스트 논의 중 자발적 제안"
@@ -205,46 +184,24 @@ public class AnalysisService {
               owner: 약속한 사람 (leader 또는 member)
 
             [Few-shot 예시]
-            """ + STEP2_EXAMPLE_WARNING + """
+            아래 예시는 분류 기준을 보여주는 가상의 대화이며 분석 대상이 아닙니다. 예시 문장을 결과에 넣지 마세요.
 
-            예시 1 — 한 turn 안의 두 문장이 각각 V와 I에 해당:
+            예시 1 — 한 turn 안에서 V와 I, '무엇을'과 '어떻게'가 다른 문장에 있는 initiative:
             리더: "요즘 배포 쪽은 어때요?"
-            멤버: "솔직히 정산 로직은 아직 잘 몰라서 막막해요. 그래서 기존 코드를 먼저 읽으면서 흐름을 하나씩 정리해보려고요."
-            분류: 첫 문장 vulnerability(V-2), 둘째 문장 initiative(I-1) / 문장마다 따로 인용
+            멤버: "솔직히 정산 로직은 아직 잘 몰라서 막막해요. 그래서 흐름 정리부터 해보려고요. 기존 코드를 호출 순서대로 따라가면서요."
+            분류: 첫 문장 vulnerability(V-2), 둘째 문장 initiative(I-4) / '무엇을'(흐름 정리)과 '어떻게'(호출 순서대로 따라가기)가 같은 turn에 있으므로 포함하고 행동 의지가 드러나는 둘째 문장을 인용
 
             예시 2 — 돌려 말하는 constructiveDissent:
             리더: "이번 기능은 그냥 라이브러리 하나 붙이면 되지 않을까요?"
             멤버: "음 그것도 되긴 하는데, 비용이 계속 나가서 지금 단계에서는 직접 짜는 게 낫지 않을까 싶어요."
             분류: constructiveDissent(D-3) / 리더 제안과 다른 입장을 근거와 함께 돌려 말함
 
-            예시 3 — 제외 (리더의 부정적 의견에 동의):
-            리더: "회의가 너무 많아서 개발 시간이 부족한 것 같아요."
-            멤버: "네, 저도 회의가 좀 많다고 느꼈어요."
-            분류: 해당 없음(D-X1) / 리더와 같은 입장이므로 D가 아님
-
-            예시 4 — 제외 (극복한 어려움, 과거 작업 보고):
-            멤버: "처음엔 로그가 안 남아서 고생했는데 결국 원인 찾아서 고쳤어요. 그래서 지금은 캐시 레이어를 따로 두는 방식으로 바꿔놨어요."
-            분류: 해당 없음(V-X1, I-X2) / 해결한 어려움의 회고와 이미 끝난 작업 보고
-
-            예시 5 — 제외 ('어떻게'가 없는 관심 표현, 단순 수락):
-            멤버: "보안 쪽에 관심은 있어요." / "네 알겠습니다, 그렇게 할게요."
-            분류: 해당 없음(I-X1, I-X4)
-
-            예시 6 — 완곡한 우려도 constructiveDissent:
-            리더: "조회 결과는 캐시에 최대한 많이 넣어두면 되지 않을까요?"
-            멤버: "그것도 방법인데, 다 넣어두면 오히려 메모리만 차고 효율적이진 않아 보여요."
-            분류: constructiveDissent(D-5) / 리더 제안에 대한 완곡한 부정 평가
-
-            예시 7 — 감정이 섞여도 대상이 서비스 방향이면 constructiveDissent:
+            예시 3 — 감정이 섞여도 대상이 서비스 방향이면 constructiveDissent:
             리더: "이번 기능 기획은 어떻게 봤어요?"
             멤버: "솔직히 처음엔 관리자 기능만 늘어나는 것 같아서 좀 불편했어요."
             분류: constructiveDissent(D-4) / 자기 상태가 아니라 서비스 방향에 대한 다른 입장이므로 V가 아님
 
-            예시 8 — 외부 일정 참석은 미래형이어도 제외, 스스로 정한 행동은 initiative:
-            멤버: "다음 달 컨퍼런스 가보려고요. 다녀와서 로그 수집 쪽은 제가 직접 붙여보고 싶어요."
-            분류: 첫 문장 해당 없음(I-X3, 미래형이어도 참석 자체는 제외), 둘째 문장 initiative(I-4)
-
-            예시 9 — segment가 쪼개져도 같은 사안이면 1번, 다른 사안이면 각각:
+            예시 4 — segment가 쪼개져도 같은 사안이면 1번, 다른 사안이면 각각:
             리더: "예시 문장을 이 케이스에 맞게 고치면 되지 않을까요?"
             멤버(segment 1): "만약에 고치면요?"
             멤버(segment 2): "그렇게 할 수 있긴 하죠. 근데 그러면 이 케이스만 잘 맞을 거예요. 그래서 예시를 안 주는 게 더 나을 수 있어요."
@@ -485,16 +442,15 @@ public class AnalysisService {
 
         List<String> teamBlockerKeywords = loadRecentTeamBlockerKeywords(meeting);
         String step2Input = buildStep2Input(transcript, teamBlockerKeywords);
-        String step2System = step2ExampleWarning ? STEP2_SYSTEM : STEP2_SYSTEM.replace(STEP2_EXAMPLE_WARNING, "");
-        String step2Raw = geminiAdapter.chat(step2System, step2Input);
+        String step2Raw = geminiAdapter.chat(STEP2_SYSTEM, step2Input);
         Map<String, Object> step2 = parseJson(step2Raw);
         // 추출량 감소 원인 분리용: LLM 원본 → 인용 필터 → 사안 중복 제거 단계별 개수(high/medium)
         String rawStats = speechActStats(step2);
         int dropped = dropUnquotedSpeechActs(step2, toPlainTranscript(transcript));
         String filteredStats = speechActStats(step2);
         dedupeSpeechActsByTarget(step2);
-        log.info("Step2(Gemini) 완료. meetingId={}, 예시경고={}, 전사에 없는 인용 제거={}\n  원본: {}\n  인용필터 후: {}\n  중복제거 후: {}",
-                meetingId, step2ExampleWarning, dropped, rawStats, filteredStats, speechActStats(step2));
+        log.info("Step2(Gemini) 완료. meetingId={}, 전사에 없는 인용 제거={}\n  원본: {}\n  인용필터 후: {}\n  중복제거 후: {}",
+                meetingId, dropped, rawStats, filteredStats, speechActStats(step2));
 
         String step3UserPrompt = buildStep3UserPrompt(step2, surveyScore, durationSec, prevPromises, context);
         String step3Raw = geminiAdapter.chat(STEP3_SYSTEM, step3UserPrompt);

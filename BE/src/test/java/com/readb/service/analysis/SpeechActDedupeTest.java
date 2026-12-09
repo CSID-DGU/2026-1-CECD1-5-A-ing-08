@@ -88,13 +88,6 @@ class SpeechActDedupeTest {
     }
 
     @Test
-    void 예시_경고_문구는_토글로_프롬프트에서_뺄_수_있다() {
-        assertThat(AnalysisService.STEP2_SYSTEM).contains(AnalysisService.STEP2_EXAMPLE_WARNING);
-        assertThat(AnalysisService.STEP2_SYSTEM.replace(AnalysisService.STEP2_EXAMPLE_WARNING, ""))
-                .doesNotContain("예시 문장을 결과에 넣지 마세요").contains("[Few-shot 예시]\n\n예시 1");
-    }
-
-    @Test
     void 단계별_개수를_confidence별로_요약한다() {
         Map<String, Object> acts = new java.util.LinkedHashMap<>();
         acts.put("vulnerability", List.of(
