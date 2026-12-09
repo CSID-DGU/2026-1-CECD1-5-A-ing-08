@@ -2,7 +2,8 @@ import axios from 'axios';
 import { useEffect, useRef, useState } from 'react';
 import { fetchSurvey } from '@/api/meetings';
 
-const POLL_INTERVAL_MS = 3000;
+// 3초 폴링이 백엔드 부하를 키워 30초로 늘리고, 숨긴 탭에서는 건너뛰되 탭 복귀 시 즉시 확인한다.
+const POLL_INTERVAL_MS = 30_000;
 
 interface ApiErrorBody {
   code?: string;
@@ -53,12 +54,19 @@ export function useSurveyCompletion(meetingId: string | undefined, active: boole
       }
     };
 
+    const checkIfVisible = () => {
+      // 완료 확인 후엔 clearPoll로 intervalRef가 비므로 탭 전환에도 더 호출하지 않는다
+      if (intervalRef.current && document.visibilityState === 'visible') check();
+    };
+
     check();
-    intervalRef.current = setInterval(check, POLL_INTERVAL_MS);
+    intervalRef.current = setInterval(checkIfVisible, POLL_INTERVAL_MS);
+    document.addEventListener('visibilitychange', checkIfVisible);
 
     return () => {
       cancelled = true;
       clearPoll();
+      document.removeEventListener('visibilitychange', checkIfVisible);
     };
   }, [meetingId, active]);
 
