@@ -200,9 +200,9 @@ export default function GapsSection({ data }: Props) {
             Execution Gap
           </p>
           <GapDonut
-            ratio={executionGap.score / 100}
+            ratio={(executionGap.score ?? 0) / 100}
             fillColor="#22c55e"
-            centerLabel={String(executionGap.score)}
+            centerLabel={executionGap.score != null ? String(executionGap.score) : '-'}
             subLabel="/100"
           />
           <div className="flex flex-col gap-1 text-xs text-gray-500">
