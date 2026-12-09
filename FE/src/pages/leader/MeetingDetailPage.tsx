@@ -24,7 +24,14 @@ import apiClient from "@/api/client";
 
 type LocalStatus = "pending" | "recording" | "uploading" | "analyzing" | "completed" | "error";
 
+// 같은 라우트에서 :meetingId만 바뀌면 React가 컴포넌트를 재사용해 이전 미팅의 localStatus('completed' 등)가 남는다.
+// key로 미팅마다 새로 마운트해 상태를 초기화한다.
 export default function MeetingDetailPage() {
+  const { meetingId } = useParams<{ meetingId: string }>();
+  return <MeetingDetailContent key={meetingId} />;
+}
+
+function MeetingDetailContent() {
   const { meetingId } = useParams<{ meetingId: string }>();
   const navigate = useNavigate();
   const { meeting, loading, error, setInfo } = useMeetingDetail(meetingId);
