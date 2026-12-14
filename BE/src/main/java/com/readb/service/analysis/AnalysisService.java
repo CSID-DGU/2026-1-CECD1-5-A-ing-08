@@ -1767,8 +1767,10 @@ public class AnalysisService {
 
     @Transactional(readOnly = true)
     public TeamDashboardResponse getTeamDashboard(Long teamId) {
-        List<Meeting> meetings = meetingRepository.findByTeamIdOrderByCreatedAtDesc(teamId)
-                .stream().limit(20).collect(Collectors.toList());
+        // 직전 3개월 + 이번 달 미팅 — 개수 제한 시 미팅이 몰린 달이 이전 달을 밀어내 3개월 평균이 왜곡됨
+        List<Meeting> meetings = meetingRepository
+                .findByTeamIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(
+                        teamId, YearMonth.now().minusMonths(3).atDay(1).atStartOfDay());
         if (meetings.isEmpty()) {
             return new TeamDashboardResponse(teamId, 0.0, "NO_DATA", List.of(), null, null, List.of());
         }
@@ -1882,7 +1884,7 @@ public class AnalysisService {
 
         String statusNote = buildHealthStatusNote(rounded, avgSafety, avgSurvey, trend, hasComparison, alerts);
 
-        // 월별 평균 추이 (오래된 달 → 최근 달). 최근 20개 미팅 범위 안에서만 계산됨.
+        // 월별 평균 추이 (오래된 달 → 최근 달). 직전 3개월 + 이번 달 범위.
         List<TeamDashboardResponse.MonthlyHealth> monthlyTrend = scored.stream()
                 .collect(Collectors.groupingBy(ScoredMeeting::month, java.util.TreeMap::new,
                         Collectors.averagingDouble(ScoredMeeting::health)))

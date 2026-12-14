@@ -1,7 +1,7 @@
 # ReadB API 명세서 v4.9
 
 > **Base URL**: `https://api.readb.io` (개발: `http://localhost:8080`)  
-> **버전**: `v1` | **문서 버전**: v4.9 (2026-12-08)
+> **버전**: `v1` | **문서 버전**: v4.11 (2026-12-10)
 > **인증**: JWT Bearer Token (`Authorization: Bearer <token>`)  
 > **응답 형식**: 모든 응답은 `ApiResponse<T>` 래퍼 사용
 
@@ -561,10 +561,10 @@ Authorization: Bearer <token> (LEADER)
 
 | 필드 | 타입 | 설명 |
 |------|------|------|
-| `teamHealthScore` | number | `safetyScore_avg × 0.6 + surveyScore_avg × 0.4` |
+| `teamHealthScore` | number | `safetyScore_avg × 0.6 + surveyScore_avg × 0.4`. 모든 필드는 직전 3개월 + 이번 달(예: 12월 조회 시 9/1~) 미팅으로 계산 |
 | `trendDelta` | number \| null | 이번 달 평균 − 직전 3개월 월별 평균의 평균. 양수: 개선, 음수: 하락. 데이터 부족 시 `null` |
 | `statusNote` | string \| null | 규칙 기반 평문 요약. 내부 지표 용어 미포함. 데이터 부족 시 `null` |
-| `monthlyTrend` | {month, score}[] | 월별 헬스 스코어 평균 (`month`: `YYYY-MM`, 오래된 달 → 최근 달). 최근 미팅 20건 범위에서 계산. 데이터 없으면 `[]` |
+| `monthlyTrend` | {month, score}[] | 월별 헬스 스코어 평균 (`month`: `YYYY-MM`, 오래된 달 → 최근 달). 최대 4개월. 데이터 없으면 `[]` |
 | `alerts` | string[] | 30% 이상 하락한 멤버 알림. Fact-Based 문구, AI 해석 라벨 없음 |
 
 ---
@@ -2558,3 +2558,4 @@ trendDelta = thisMonth.avg - avg(prior3MonthMeans)
 | 2026-11-25 | v4.8 | `speechActs` 카운트 기준을 segment → 사안(target)으로 변경: 쪼개진 segment·반복 반박은 같은 사안이면 1회, 한 발화 안의 서로 다른 사안은 각각 1회. 리더 말을 되묻는 확인 질문은 D 제외. 응답 형식 변경 없음 (`target`은 내부 저장값에만 추가). |
 | 2026-12-08 | v4.9 | **2.5·7.0절 신규**: 사용자 기준 음성 특징 조회·삭제, 미팅별 등록 상태 조회, 재사용·재등록 선택을 받는 발화 비율 세션 시작·종료 및 기준 발화 등록 흐름 명세. 기준 음성 특징 버전 2는 32개 멜 대역의 평균·분산을 사용하고 이전 버전은 재등록한다. DB: `user_voice_profiles` 테이블 및 `spectral_variance` 컬럼 추가 (`BE/db/migrations/2026-12-01_user_voice_profiles.sql`, `BE/db/migrations/2026-12-08_user_voice_profile_variance.sql`). |
 | 2026-12-09 | v4.10 | `gaps.executionGap`을 서버에서 계산 (Gemini 값은 항상 null이었음): 직전 미팅 약속 기준 `fulfilled` = DONE, `missed` = DONE이 아닌 약속 전부 (totalPromises − fulfilled), `score` = round(fulfilled / totalPromises × 100), 직전 약속이 없으면 `score` null. **팀 논의 필요**: 미이행 기준(기한 경과 vs 다음 미팅 시점 미완료). 응답 형식 변경 없음. |
+| 2026-12-10 | v4.11 | 4.1 `GET /teams/{teamId}/dashboard` 집계 범위를 최근 미팅 20건 → 직전 3개월 + 이번 달로 변경. 한 달에 미팅이 20건 넘게 몰리면 이전 달이 빠져 `monthlyTrend`·`trendDelta`(3개월 평균)가 왜곡되던 문제 수정. `teamHealthScore`·`alerts`도 같은 범위 사용. 응답 형식 변경 없음. |
